@@ -2,6 +2,20 @@
 v1.5
 ----
 
+v1.5.5.0 (2026-12-01)
+- Fixed issue with spike encoder weird behaviour
+    - Rewrote `_get_neuron_index()` to use `np.searchsorted`
+    - Clipping to ensure inputs are within bounds, and output indices are valid
+    - Allowed specifying `discrete=True` 
+    - Has attribute `_bin_widths`
+    - Convert lower/upper bounds from int to array
+    - Added documentation
+- Allowed specifying `fixed_rate` in `RateEncoder`
+- In foraging environment `env3.BaseOpenMaze`, swap ObjType.AGENT to be last, and allow specifying `include_agent=False`
+    - Added documentation
+- Changed `cgp.safe_divide()` to handle array inputs
+- Typo in Final Genome printing in EvoManager
+
 v1.5.4.2 (2026-11-26)
 - Fixed issue with `SpikeCoderEnvWrapper.get_env_info()` return a np.int8 dtype when space is MultiDiscrete, which caused multiplication issues down the line
 - NeuronLayer converts input size to int

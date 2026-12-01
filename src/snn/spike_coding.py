@@ -213,6 +213,8 @@ class SpikeCoderEnvWrapper(CompositeSpikeCoder):
         encoder_params.update(dict(lower_bounds=low, upper_bounds=high))
         if n_neurons is not None:
             encoder_params.update(dict(n_neurons=n_neurons))
+        if dtype == "discrete":
+            encoder_params.update(dict(discrete=True))
         output_channels, n_neurons, low, high, dtype = self.get_env_info(self._action_space)
         decoder_params.update(dict(lower_bounds=low, upper_bounds=high, output_type=dtype))
         if dtype == "discrete" and n_neurons is not None:
@@ -268,8 +270,28 @@ class SpikeCoderEnvWrapper(CompositeSpikeCoder):
 class BaseSpikeEncoder(ABC):
     def __init__(self, n_channels: int, n_neurons: int | Sequence[int], window_size: int, 
                  lower_bounds: Sequence | np.ndarray, upper_bounds: Sequence | np.ndarray,
-                 side: str = "left"):
+                 discrete: bool = False,
+                 side: Literal["left", "right"] = "right"):
+        """
+        Base class for Spike Encoder. Child encoder only needs to extend the method `generate_spikes()`
+
+        Note this class uses `np.searchsorted` to allocate input value to neuron index.
+
+        Bins are divided equally between `lower_bounds` and `upper_bounds` for each input, based on its `n_neurons`
+
+        Args:
+            n_channels (int): number of input channels
+            n_neurons (int | Sequence[int]): number of neurons to be represented for each input
+            window_size (int): how many timesteps should each encoding session be
+            lower_bounds (Sequence | np.ndarray): Minimum value for each input channel
+            upper_bounds (Sequence | np.ndarray): Maximum value for each input channel
+            side (str, optional): When a value lies in the boundary between neuron bins, controls whether to allocate to the lower bin (side='left') or upper bin (side='right'). Defaults to "left".
+
+        """
+        self.window_size = window_size
         self.n_channels = n_channels
+        self._discrete = bool(discrete)
+
         if isinstance(n_neurons, int | np.int_):
             self._n_neurons = [n_neurons for _ in range(self.n_channels)]
             self._unequal_neurons = False
@@ -284,11 +306,23 @@ class BaseSpikeEncoder(ABC):
         # Starting index position for each channel after flattening neuron id
         self._cumu_index = np.cumsum([0, *(self._n_neurons[:-1])])
 
-        self.window_size = window_size
-        assert len(lower_bounds) == self.n_channels
-        self.lower_bounds = lower_bounds
-        assert len(upper_bounds) == self.n_channels
-        self.upper_bounds = upper_bounds
+        # Lower bound
+        if isinstance(lower_bounds, int | float | np.int_ | np.floating):
+            self.lower_bounds = np.full(self.n_channels, fill_value=lower_bounds, dtype=float)
+        elif isinstance(lower_bounds, Sequence | np.ndarray):
+            assert len(lower_bounds) == self.n_channels, f"Got size of lower_bounds = {len(lower_bounds)}. Expected length {self.n_channels}"
+            self.lower_bounds = np.asarray(lower_bounds, dtype=float)
+        else:
+            raise ValueError(f"'lower_bounds' must either be a scalar or ArrayLike. Got type {type(lower_bounds)}")
+
+        # Upper bound
+        if isinstance(upper_bounds, int | float | np.int_ | np.floating):
+            self.upper_bounds = np.full(self.n_channels, fill_value=upper_bounds, dtype=float)
+        elif isinstance(upper_bounds, Sequence | np.ndarray):
+            assert len(upper_bounds) == self.n_channels, f"Got size of upper_bounds = {len(upper_bounds)}. Expected length {self.n_channels}"
+            self.upper_bounds = np.asarray(upper_bounds, dtype=float)
+        else:
+            raise ValueError(f"'upper_bounds' must either be a scalar or ArrayLike. Got type {type(upper_bounds)}")
 
         self._side = str(side).lower()
         assert self._side in ("left", "right")
@@ -296,8 +330,9 @@ class BaseSpikeEncoder(ABC):
         self._side_right = side == "right"
 
         self._empty_array = np.zeros((self._total_neurons, self.window_size), dtype=np.int8)
-        self._bins = [np.linspace(lw, hg, n+1) for lw, hg, n in \
+        self._bins = [np.linspace(lw, hg, n if self._discrete else n+1) for lw, hg, n in \
                       zip(self.lower_bounds, self.upper_bounds, self._n_neurons)]
+        self._bin_widths = (self.upper_bounds - self.lower_bounds) / self._n_neurons
 
     # def _get_neuron_index(self, inp):
     #     """
@@ -322,19 +357,30 @@ class BaseSpikeEncoder(ABC):
             calc_scale: bool
                 Whether or not to calculate the scale
         """
-        idx = np.zeros(self.n_channels, dtype=int)
+        inp = np.clip(inp, self.lower_bounds, self.upper_bounds)
+        idx = np.array([np.searchsorted(v=inp[i], a=self._bins[i], side=self._side)-1 for i in range(self.n_channels)])
+        idx = np.clip(idx, 0, self._n_neurons-1) # To ensure valid indices are returned
         if calc_scale:
-            scale = np.empty(self.n_channels, dtype=float)
+            scale = np.zeros(self.n_channels, dtype=float)
+            for i in range(self.n_channels):
+                x = inp[i]
+                ix = idx[i]
+                low = self._bins[i][ix]
+                # high = self._bins[i][ix+1] if ix < len(self._bins[i])-1 else low
+                width = self._bin_widths[i]
+                scale[i] = np.clip((x - low) / width, 0, 1)
         else:
-            scale = None
-        for i, (xi, bin_i) in enumerate(zip(inp, self._bins)):
-            for j in range(1, self._n_neurons[i]+1):
-                if self._side_left and (bin_i[j-1] < xi <= bin_i[j]) or \
-                    self._side_right and (bin_i[j-1] <= xi < bin_i[j]):
-                    idx[i] = j - 1
-                    if calc_scale:
-                        scale[i] = (xi - bin_i[j-1]) / (bin_i[j] - bin_i[j-1])
-                    break
+            scale = np.zeros(self.n_channels, dtype=float)
+        # idx = np.zeros(self.n_channels, dtype=int)
+        # # For each channel
+        # for i, (xi, bin_i) in enumerate(zip(inp, self._bins)):
+        #     for j in range(1, self._n_neurons[i]+1):
+        #         if self._side_left and (bin_i[j-1] < xi <= bin_i[j]) or \
+        #             self._side_right and (bin_i[j-1] <= xi < bin_i[j]):
+        #             idx[i] = j - 1
+        #             if calc_scale:
+        #                 scale[i] = (xi - bin_i[j-1]) / (bin_i[j] - bin_i[j-1])
+        #             break
         return idx, scale
 
     def generate_spikes(self, inp: np.ndarray | int | float) -> Tuple[np.ndarray, np.ndarray]:
@@ -390,14 +436,25 @@ class MultiSpikeEncoder(BaseSpikeEncoder):
 
 
 class RateEncoder(BaseSpikeEncoder):
+    def __init__(self, n_channels, n_neurons, window_size, lower_bounds, upper_bounds, *, 
+                 fixed_rate: float = None,
+                 discrete = False, side = "right"):
+        super().__init__(n_channels, n_neurons, window_size, lower_bounds, upper_bounds, discrete, side)
+        self._use_fixed_rate = fixed_rate is not None
+        if self._use_fixed_rate:
+            self.fixed_rate = float(fixed_rate)
+        else:
+            self.fixed_rate = None
     def generate_spikes(self, inp):
         out_array, inp = super().generate_spikes(inp)
 
         # Find bin index of each input value and convert to flattened index
-        neuron_idx, scale = self._get_neuron_index(inp, calc_scale=True)
+        neuron_idx, scale = self._get_neuron_index(inp, calc_scale=not self._use_fixed_rate)
         flat_neuron_idx = np.asarray(neuron_idx) + self._cumu_index
-        for idx, sc in zip(flat_neuron_idx, scale):
-            out_array[idx, :] = np.random.binomial(1, p=sc, size=(self.window_size,))
+        for idx, rate in zip(flat_neuron_idx, scale):
+            if self._use_fixed_rate:
+                rate = self.fixed_rate
+            out_array[idx, :] = np.random.binomial(1, p=rate, size=(self.window_size,))
         return out_array
 
 

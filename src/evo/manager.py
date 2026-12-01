@@ -289,7 +289,7 @@ class EvoManager:
             msg += f"\nAll-Time Best Solution: \n\t{global_best_solution}"
             if isinstance(global_best_solution, Genome):
                 global_best_genome = global_best_solution.parameters.round(4)
-                msg += f"\n\Genome: {global_best_genome}"
+                msg += f"\n\tGenome: {global_best_genome}"
             msg += f"\n\tFitness: {global_best_fitness:.3f}"
             best_gen_idx, best_indiv_idx = self.solver.all_time_best_idx
             msg += f"\n\tAt Generation number: {best_gen_idx}\n\tIndividual number: {best_indiv_idx}"

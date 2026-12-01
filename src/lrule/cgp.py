@@ -14,10 +14,11 @@ from genome.genome import EvolvableLearningRule, SimpleGenome
 
 
 def safe_divide(x, y):
-    if y == 0:
-        return 0.0
-    else:
-        return x / y
+    return np.where(y==0, 0.0, x/y)
+    # if y == 0:
+    #     return 0.0
+    # else:
+    #     return x / y
 
 
 FUNCTION_LIST = [

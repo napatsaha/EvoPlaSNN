@@ -36,11 +36,11 @@ class Rotation(IntEnum):
 class ObjType(IntEnum):
     EMPTY = 0
     WALL = 1
-    AGENT = 2
-    GREEN = 3
-    BLUE = 4
+    GREEN = 2
+    BLUE = 3
+    AGENT = 5
 
-OBJ_COLOR = ["white", "black", "red", "green", "blue"]
+OBJ_COLOR = ["white", "black", "green", "blue", "red"]
 
 
 ACTION_MAP = {
@@ -113,6 +113,7 @@ class BaseOpenMaze(gym.Env):
                  num_green: int = 1, num_blue: int = 1,
                  desired_obj: Literal["green", "blue"] = "green",
                  undesired_obj: Literal["green", "blue"] = "blue",
+                 include_agent: bool = False,
                 #  include_agent_pos: bool = False,
                 #  terminate_on_crash: bool = False,
                 #  penalty: float = -0.1, reward_inter: float = 0.1, reward_null: float | NoneType = 0.0,
@@ -121,36 +122,39 @@ class BaseOpenMaze(gym.Env):
                  reward_func_version: Literal["v1", "v2"] = "v1",
                  **kwargs):
         """
-        Initializes the environment with the given parameters.
+        Foraging Environment
 
         Args:
-            size (int, optional): The size of the environment. If `width` and `height` 
-                are not provided, this value is used for both dimensions. Defaults to None.
+            size (_type_, optional): Used as defaults for width and height, if missing. Defaults to None.
+            width (_type_, optional): Horizontal size of the grid. Defaults to None.
+            height (_type_, optional): Vertical size of the grid. Defaults to None.
+            max_steps (int, optional): Length of episode. Defaults to None.
+            num_green (int, optional): How many green object type are present at any time. Defaults to 1.
+            num_blue (int, optional): How many blue object type are present at any time. Defaults to 1.
+            desired_obj (Literal[&quot;green&quot;, &quot;blue&quot;], optional): Which object type would give a positive reward. Defaults to "green".
+            undesired_obj (Literal[&quot;green&quot;, &quot;blue&quot;], optional): Which object type would give a negative reward. Defaults to "blue".
+            include_agent (bool, optional): Whether to include agent ObjType in observation space. Defaults to False.
+            reward_func_params (Dict[str, float  |  int], optional): Overriden values for default reward functions. Defaults to None.
+            reward_func_version (Literal[&quot;v1&quot;, &quot;v2&quot;], optional): Which version of reward function to use for ambiguity. Defaults to "v1".
+             - Version 1 (v1) -- Check by type of object present in obs
+             - Version 2 (v2) -- Check by type of object consumed first before checking avoidance behaviours
 
-            width (int, optional): The width of the environment. Defaults to None.
+        Notes:
 
-            height (int, optional): The height of the environment. Defaults to None.
-
-            max_steps (int, optional): The maximum number of environment steps before truncation. Defaults to 50.
-
-            num_green (int, optional): Number of GREEN-type objects to be put into the maze. Defaults to 1.
-
-            num_blue (int, optional): Number of BLUE-type objects to be put into the maze. Defaults to 1.
-
-            penalty (float, optional): The returned reward when an agent bumps into a Wall cell. Defaults to -0.1.
-
-            reward_inter (float, optional): The intermediate reward for either stepping into empty cell (if `reward_step_closer=False`)
-                or getting closer to goal (if `reward_step_closer=True`). Defaults to 0.1.
-
-            reward_null (float, NoneType, optional): The intermediate reward which covers situations not covered by other reward types.
-                Defaults to 0.        
-        
-            reward_bad (float, optional): The terminal reward for ending up in the bad final state. Defaults to -1.0.
-
-            reward_good (float, optional): The terminal reward for ending up in the good final state. Defaults to 1.0.
-
-            reward_trunc (float, optional): The terminal reward for reaching maximum steps before reaching good or bad states. Defaults to -1.0.
-    
+        Available reward function params are based on the default function:
+        ```
+        dict(
+            desired_eat = 1.0,
+            desired_avoid = -1.0,
+            undesired_eat = -1.0,
+            undesired_avoid = 0.0,
+            wall_eat = -1.0,
+            wall_avoid = 1.0,
+            wall_hug = -1.0,
+            empty_straight = 1.0,
+            empty_turn = -1.0,
+        )
+        ```
         """
         super().__init__()
         self.width = size if width is None else width
@@ -202,8 +206,8 @@ class BaseOpenMaze(gym.Env):
         self._reset_position()
 
         # Gym spaces attributes
-        
-        self.observation_space = gym.spaces.MultiDiscrete([len(ObjType)-1 for _ in range(len(self._sensor_direction))], dtype=np.int8)
+        n_objects = len(ObjType) if include_agent else len(ObjType) - 1
+        self.observation_space = gym.spaces.MultiDiscrete([n_objects for _ in range(len(self._sensor_direction))], dtype=np.int8)
 
         self.action_space = gym.spaces.Discrete(len(Rotation))
         
@@ -492,6 +496,7 @@ class SeasonalForagingMaze(BaseOpenMaze, SeasonalEnvProtocol):
     def __init__(self, size=None, width=None, height=None, *, 
                  starting_season: Literal["summer", "winter"] = "summer",
                  max_steps = None, num_green = 1, num_blue = 1, 
+                 include_agent: bool = False,
                  reward_func_params = None, **kwargs):
         # Seasonal params
         self._n_seasons = len(self._season_index_order)
@@ -506,7 +511,8 @@ class SeasonalForagingMaze(BaseOpenMaze, SeasonalEnvProtocol):
             undesired_obj = "green"
         self._season_idx = self._starting_season_idx
         super().__init__(size, width, height, 
-                         max_steps=max_steps, num_green=num_green, num_blue=num_blue, desired_obj=desired_obj, undesired_obj=undesired_obj, 
+                         max_steps=max_steps, num_green=num_green, num_blue=num_blue, 
+                         desired_obj=desired_obj, undesired_obj=undesired_obj, include_agent=include_agent,
                          reward_func_params=reward_func_params, **kwargs)
 
 
