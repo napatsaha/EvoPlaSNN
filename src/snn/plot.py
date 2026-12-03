@@ -472,7 +472,7 @@ def plot_weights(simulator: "SNNSimulator" = None, values: List[np.ndarray] = No
         # Label action with names in last layer
         if env is not None and i == (num_layers - 1):
             num_actions = values[i].shape[1]
-            axs.flat[-1].xaxis.set_ticks(ticks=range(num_actions), labels=[env.action_names[i] for i in range(num_actions)])
+            axs.flat[-1].xaxis.set_ticks(ticks=range(num_actions), labels=[env.action_names[i] if hasattr(env, "action_names") else i for i in range(num_actions)])
             ax.set_xlabel("Action")
         if env is not None and i == 0:
             ax.set_ylabel("State")
@@ -1239,11 +1239,11 @@ def plot_learning_rule_4D(rule: 'base.LearningRule', simulator: 'SNNSimulator' =
         comment = "Rule: " + str(rule_name)
         fig.text(0.99, 0.1, comment, ha="right", transform=fig.transFigure, fontsize=15)
     # Title
-    title = "Learning Rule Response to Inputs:\n" + f"f({rule.input_order}) = ΔWeight" if title is None else title
+    title = "Learning Rule Response to Inputs:\n" + f"{str(rule)}" if title is None else title
     fig.text(0.5, 0.92, title, ha="center", transform=fig.transFigure, fontsize=20)
     # Colorbar for delta weight
     cbar = fig.colorbar(img, ax=axs, fraction=0.05, orientation="horizontal", aspect=100)
-    cbar.set_label(label='ΔWeight', size=20)
+    cbar.set_label(label=f'Δ{rule.output_order}', size=20)
 
     if savepath is not None:
         print(f"Saving plot to {savepath}")
@@ -1371,11 +1371,11 @@ def plot_learning_rule_3D(rule: 'base.LearningRule', simulator: 'SNNSimulator' =
         comment = "Rule: " + str(rule_name)
         fig.text(0.99, 0.1, comment, ha="right", transform=fig.transFigure, fontsize=15)
     # Title
-    title = "Learning Rule Response to Inputs:\n" + f"f({rule.input_order}) = ΔWeight" if title is None else title
+    title = "Learning Rule Response to Inputs:\n" + f"{str(rule)}" if title is None else title
     fig.text(0.5, 0.92, title, ha="center", transform=fig.transFigure, fontsize=20)
     # Colorbar for delta weight
     cbar = fig.colorbar(img, ax=axs, fraction=0.05, orientation="horizontal", aspect=100)
-    cbar.set_label(label='ΔWeight', size=20)
+    cbar.set_label(label=f'Δ({rule.output_order})', size=20)
 
     if savepath is not None:
         print(f"Saving plot to {savepath}")
@@ -1476,11 +1476,11 @@ def plot_learning_rule_2D(rule: base.LearningRule, simulator: 'SNNSimulator' = N
         comment = "Rule: " + str(rule_name)
         fig.text(0.99, 0.1, comment, ha="right", transform=fig.transFigure, fontsize=15)
     # Title
-    title = "Learning Rule Response to Inputs:\n" + f"f({rule.input_order}) = ΔWeight" if title is None else title
+    title = "Learning Rule Response to Inputs:\n" + f"{str(rule)}" if title is None else title
     fig.text(0.5, 0.92, title, ha="center", transform=fig.transFigure, fontsize=20)
     # Colorbar for delta weight
     cbar = fig.colorbar(img, ax=axs, fraction=0.05, orientation="horizontal", aspect=100)
-    cbar.set_label(label='ΔWeight', size=20)
+    cbar.set_label(label=f'Δ({rule.output_order})', size=20)
 
     if savepath is not None:
         print(f"Saving plot to {savepath}")

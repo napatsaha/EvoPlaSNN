@@ -2,6 +2,15 @@
 v1.5
 ----
 
+v1.5.5.1 (2026-12-03)
+- Plotting improvements in `run.evaluate.evaluate_and_plot()`:
+    - Allow specifying multiple plots (with different suffixes) for each plot function call (e.g. plot_spikes)
+    - `_get_plot_config()` returns (plot_enabled, n_plots, list_of_plot_kwargs)
+    - Helper function for making savepath `_maybe_suffix()`
+- In snn.plot:
+    - `plot_learning_rule_**()` will print str() of rule instead of a generic title
+    - Fixed `plot_weights()` to not call `env.action_names` if not present in env
+
 v1.5.5.0 (2026-12-01)
 - Fixed issue with spike encoder weird behaviour
     - Rewrote `_get_neuron_index()` to use `np.searchsorted`
