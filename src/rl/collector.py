@@ -1,9 +1,9 @@
 from collections import namedtuple
 from copy import deepcopy
-from typing import List, Literal, Dict, Callable, NamedTuple, Any, Tuple
+from typing import List, Literal, Dict, Callable, NamedTuple, Any, Sequence, Tuple, Iterator
 import numpy as np
 import gymnasium as gym
-from common.base import FitnessCollector
+from common.base import FitnessCollector, SeasonalEnvProtocol
 
 
 # -------------- #
@@ -86,11 +86,15 @@ class BaseFitnessCollector(FitnessCollector):
         super().__init__()
         self._extract_env_info(env)
         self.records = []
+        self._fitness_collect_period = None
+        self._fitness_agg_func = None
+        self._fitness_type = None
 
     def _extract_env_info(self, env: gym.Env):
         self.env_min_reward = getattr(env, "min_reward")
         self.env_max_reward = getattr(env, "max_reward")
         self.env_max_steps = getattr(env, "max_steps")
+        self.env_seasonal = isinstance(env, SeasonalEnvProtocol)
 
     def reset(self):
         self.records.clear()
@@ -113,6 +117,18 @@ class BaseFitnessCollector(FitnessCollector):
 
     def get_season_timestamps(self) -> List[Tuple[int, int]]:
         return [(r.t, r.season) for i, r in enumerate(self.records[:]) if (i==0) or (i > 0 and self.records[i-1].season != r.season)]
+
+    @property
+    def fitness_agg_func(self) -> Callable:
+        return self._fitness_agg_func
+
+    @property
+    def fitness_type(self) -> str:
+        return self._fitness_type
+
+    @property
+    def fitness_collect_period(self) -> str:
+        return self._fitness_collect_period
 
 
 class EpisodeCollector(BaseFitnessCollector):
@@ -354,31 +370,73 @@ class EpisodeCollector(BaseFitnessCollector):
         return agg(fitnesses)
 
 
+def identity_agg(x: Sequence):
+    assert isinstance(x, Sequence) or hasattr(x, "__len__"), "Input must be a Sequence or has len()." + f" Got type(x)={type(x)}"
+    assert len(x) == 1, "For identity function, length of input must be exactly 1. " + f"Got length={len(x)}"
+    return x[0]
+
+
 class ContinuousEnvCollector(BaseFitnessCollector):    
     records: List[StepInfo]
 
     _optimise_direction_dict: dict = {
         "green_minus_blue": 'maximise',
         "blue_minus_green": 'maximise',
-        "seasonal": 'maximise'
+        "seasonal": 'maximise',
+        "reward": 'maximise'
+    }
+
+    _agg_func_dict: Dict[str, Callable] = {
+        "identity": identity_agg,
+        "first": lambda x: x[0],
+        "last": lambda x: x[-1],
+        "mean": np.mean,
+        "max": np.max,
+        "min": np.min,
+        "median": np.median,
+        "sum": np.sum
     }
 
     def __init__(self, env: gym.Env, *, 
-                 fitness_type: Literal["green_minus_blue", "blue_minus_green", "seasonal"] = "green_minus_blue",
-                 fitness_agg_func: Literal["final"] = "final",
+                 fitness_type: Literal["green_minus_blue", "blue_minus_green", "seasonal", "reward"] = "green_minus_blue",
+                 fitness_agg_func: Literal["identity", "first", "last", "mean", "sum", "median", "min", "max"] = None,
+                 fitness_collect_period: Literal["final", "seaon_final", "t_cutoff", "all"] = None,
                  fitness_t_cutoff: int = None,
                  best_fitness: float = None, worst_fitness: float = None,
                  ):
         super().__init__(env)
         self.episodic = False
-        # self.records = []
+        # Fitness Type: How to calculate for each record
         if fitness_type not in self._optimise_direction_dict:
             raise ValueError(f"Fitness type {fitness_type} is not supported. Only accepts {self._optimise_direction_dict.keys()}")
-        self.fitness_type = fitness_type
-        self.minimise = self._optimise_direction_dict.get(self.fitness_type) == 'minimise'
+        self._fitness_type = fitness_type
+        self.minimise = self._optimise_direction_dict.get(self._fitness_type) == 'minimise'
 
+        # Backward compatible
+        if fitness_agg_func == "final" and fitness_collect_period == None:
+            if self.env_seasonal:
+                fitness_collect_period = "season_final"
+                fitness_agg_func = "sum"
+            else:
+                fitness_collect_period = "final"
+                fitness_agg_func = "identity"
+
+        # Which period of records to qualify
+        self._fitness_collect_period = fitness_collect_period
         self.fitness_t_cutoff = fitness_t_cutoff
-        self.fitness_agg_func = fitness_agg_func
+
+        # How to aggregate values
+        if fitness_agg_func is None:
+            if fitness_collect_period == "final":
+                fitness_agg_func = "identity"
+            elif fitness_collect_period == "seaon_final":
+                fitness_agg_func = "sum"
+            elif fitness_collect_period == "t_cutoff" or fitness_collect_period == "all":
+                fitness_agg_func = "mean"
+        else:
+            assert fitness_agg_func in self._agg_func_dict, f"Got fitness_agg_func={fitness_agg_func}. Must be one of {self._agg_func_dict.keys()}"
+        self._fitness_agg_func = str(fitness_agg_func)
+        self._agg_func = self._agg_func_dict.get(self._fitness_agg_func)
 
         self.best_fitness = best_fitness if best_fitness is not None else 100
         self.worst_fitness = worst_fitness if worst_fitness is not None else 0
@@ -386,15 +444,15 @@ class ContinuousEnvCollector(BaseFitnessCollector):
         self._last_season_green_count = 0
         self._last_season_blue_count = 0
 
-    def _check_collect_fitness(self, t):
-        """
-        Determine (based on cutoff method and current t) whether this entry should be included in final fitness calculation
+    # def _check_collect_fitness(self, t):
+    #     """
+    #     Determine (based on cutoff method and current t) whether this entry should be included in final fitness calculation
 
-        Args:
-            t (_type_): timestep
-        """
-        if self.fitness_t_cutoff is not None:
-            return t >= self.fitness_t_cutoff
+    #     Args:
+    #         t (_type_): timestep
+    #     """
+    #     if self.fitness_t_cutoff is not None:
+    #         return t >= self.fitness_t_cutoff
 
     def _get_season_end_record_idx(self, add_final_rec: bool = True):
         idx = [i for i, (rec1, rec2) in enumerate(zip(self.records[:-1], self.records[1:])) if rec1.season != rec2.season]
@@ -402,11 +460,29 @@ class ContinuousEnvCollector(BaseFitnessCollector):
             return idx + [len(self.records) - 1]
         return idx
 
+    def _return_valid_record(self, collect_period: str) -> Iterator[StepInfo]:
+        if collect_period == "season_final":
+            for i, (rec1, rec2) in enumerate(zip(self.records[:-1], self.records[1:])):
+                if rec1.season != rec2.season:
+                    yield rec1
+                elif i >= len(self.records)-2:
+                    yield rec2
+        else:
+            for i, rec in enumerate(self.records):
+                if collect_period == "final":
+                    if i >= len(self.records)-1:
+                        yield rec
+                elif collect_period == "t_cutoff":
+                    if rec.t >= self.fitness_t_cutoff:
+                        yield rec
+                elif collect_period == "all":
+                    yield rec
+
     def collect(self, t: int = None, season: int = None,
                 reward: float = None, 
                 exploration: float = None, 
                 info: dict = None, **kwargs):
-        collect = self._check_collect_fitness(t)
+        # collect = self._check_collect_fitness(t)
         # Detect if this season changes from the last
         if len(self.records) > 0 and (season != self.records[-1].season):
             self._last_season_green_count = self.records[-1].green_count
@@ -418,7 +494,7 @@ class ContinuousEnvCollector(BaseFitnessCollector):
                 season = season,
                 reward = reward,
                 exploration = exploration,
-                collect = collect,
+                # collect = collect,
                 green_count = info.get("green_count"),
                 blue_count = info.get("blue_count"),
                 season_green_count = info.get("green_count") - self._last_season_green_count,
@@ -445,31 +521,52 @@ class ContinuousEnvCollector(BaseFitnessCollector):
         else:
             return [r.exploration for r in self.records]
 
-    def get_intermediate_fitness(self, collect_only = True, t_cutoff = None, eps_cutoff = None)-> List[float]:
+    def get_intermediate_fitness(self, 
+                                 collect_period: Literal["final", "seaon_final", "t_cutoff", "all"] = "all",
+                                 **kwargs)-> List[float]:
+        # if self.fitness_type == "green_minus_blue":
+        #     return [rec.green_count - rec.blue_count for rec in self.records]
+        # elif self.fitness_type == "blue_minus_green":
+        #     return [rec.blue_count - rec.green_count for rec in self.records]
+        # elif self.fitness_type == "seasonal":
+        #     return [rec.season_green_count - rec.season_blue_count if rec.season == 0 else 
+        #             rec.season_blue_count - rec.season_green_count if rec.season == 1 else 0
+        #              for rec in self.records]
+        # elif self.fitness_type == "reward":
+        #     return [rec.reward for rec in self.records]
+        # else:
+        #     raise ValueError(f"Fitness type '{self.fitness_type}' not recognised.")
         if self.fitness_type == "green_minus_blue":
-            return [rec.green_count - rec.blue_count for rec in self.records]
+            return [rec.green_count - rec.blue_count for rec in self._return_valid_record(collect_period=collect_period)]
         elif self.fitness_type == "blue_minus_green":
-            return [rec.blue_count - rec.green_count for rec in self.records]
+            return [rec.blue_count - rec.green_count for rec in self._return_valid_record(collect_period=collect_period)]
         elif self.fitness_type == "seasonal":
             return [rec.season_green_count - rec.season_blue_count if rec.season == 0 else 
                     rec.season_blue_count - rec.season_green_count if rec.season == 1 else 0
-                     for rec in self.records]
+                     for rec in self._return_valid_record(collect_period=collect_period)]
+        elif self.fitness_type == "reward":
+            return [rec.reward for rec in self._return_valid_record(collect_period=collect_period)]
         else:
             raise ValueError(f"Fitness type '{self.fitness_type}' not recognised.")
 
-    def get_fitness(self, collect_only = True, t_cutoff = None, eps_cutoff = None) -> float:
-        last_rec = self.records[-1]
-        if self.fitness_type == "green_minus_blue":
-            fts = last_rec.green_count - last_rec.blue_count
-        elif self.fitness_type == "blue_minus_green":
-            fts = last_rec.blue_count - last_rec.green_count
-        elif self.fitness_type == "seasonal":
-            end_season_idx = self._get_season_end_record_idx(add_final_rec=True)
-            return sum([self.records[i].season_green_count - self.records[i].season_blue_count if self.records[i].season == 0 else 
-                    self.records[i].season_blue_count - self.records[i].season_green_count if self.records[i].season == 1 else 0
-                     for i in end_season_idx])
-        else:
-            raise ValueError(f"Fitness type '{self.fitness_type}' not recognised.")
+    def get_fitness(self, **kwargs) -> float:
+        # last_rec = self.records[-1]
+        # if self.fitness_type == "green_minus_blue":
+        #     fts = last_rec.green_count - last_rec.blue_count
+        # elif self.fitness_type == "blue_minus_green":
+        #     fts = last_rec.blue_count - last_rec.green_count
+        # elif self.fitness_type == "seasonal":
+        #     end_season_idx = self._get_season_end_record_idx(add_final_rec=True)
+        #     return sum([self.records[i].season_green_count - self.records[i].season_blue_count if self.records[i].season == 0 else 
+        #             self.records[i].season_blue_count - self.records[i].season_green_count if self.records[i].season == 1 else 0
+        #              for i in end_season_idx])
+        # elif self.fitness_type == "reward":
+        #     inter_fts = self.get_intermediate_fitness()
+        #     return self._agg_func(inter_fts)
+        # else:
+        #     raise ValueError(f"Fitness type '{self.fitness_type}' not recognised.")
+        inter_fts = self.get_intermediate_fitness(collect_period=self.fitness_collect_period)
+        fts = self._agg_func(inter_fts)
         return float(fts)
 
     def get_green_count(self) -> List[int]:
@@ -477,6 +574,25 @@ class ContinuousEnvCollector(BaseFitnessCollector):
 
     def get_blue_count(self) -> List[int]:
         return [rec.blue_count for rec in self.records]
+
+    @property
+    def fitness_agg_func(self) -> Callable:
+        return self._fitness_agg_func
+    @fitness_agg_func.setter
+    def fitness_agg_func(self, value):
+        assert value in self._agg_func_dict, f"Got fitness_agg_func={value}. Must be one of {self._agg_func_dict.keys()}"
+        self._fitness_agg_func = str(value)
+        self._agg_func = self._agg_func_dict.get(self._fitness_agg_func)
+
+    @property
+    def fitness_type(self) -> str:
+        return self._fitness_type
+    @fitness_type.setter
+    def fitness_type(self, value):
+        if value not in self._optimise_direction_dict:
+            raise ValueError(f"Fitness type {value} is not supported. Only accepts {self._optimise_direction_dict.keys()}")
+        self._fitness_type = str(value)
+        self.minimise = self._optimise_direction_dict.get(self._fitness_type) == 'minimise'
 
 
 class TrajectoryCollector:
@@ -524,3 +640,6 @@ class TrajectoryCollector:
         if not self._record_reward:
             return None
         return sum([rec.reward for rec in self.records if rec.reward is not None])
+
+
+    

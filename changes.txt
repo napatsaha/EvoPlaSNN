@@ -2,6 +2,19 @@
 v1.5
 ----
 
+v1.5.5.2 (2026-12-08)
+- FitnessCollector improvement:
+    - Added new arg in init: `fitness_collect_period`, which controls which record to collect from
+    - Added a generator method `_return_valid_record()` which can return the right record to calculate fitness from, based on `collect_period`
+    - Only `get_intermediate_fitness()` uses `fitness_type`. `get_fitness()` apply `fitness_collect_period` and `fitness_agg_func` to intermediate fitnesses
+    - `get_intermediate_fitness()` by default returns calculated fitness for all records, but can be set to certain records via `collect_period=`
+    - Made an identity agg func for use when `collect_period='final'`. Will throw error if input values is not a list of one
+    - Removes `collect=` field when recording a record in `collect()`
+- Made `fitness_agg_func`, `fitness_collect_period` and `fitness_type` into settable properties in base abstract class `FitnessCollector` and `BaseFitnessCollector`
+- plot_intermediate_fitness:
+    - Check if the record has `collect` field first before plotting collect bands if `plot_collect_fitness=True`
+    - Cleaner printing of fitness meta data (type, agg func, period) in title
+
 v1.5.5.1 (2026-12-03)
 - Plotting improvements in `run.evaluate.evaluate_and_plot()`:
     - Allow specifying multiple plots (with different suffixes) for each plot function call (e.g. plot_spikes)

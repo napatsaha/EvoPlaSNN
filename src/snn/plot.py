@@ -1,7 +1,7 @@
 from pathlib import Path
 import csv, pickle
 from typing import List, Literal, Sequence, Dict
-import os, yaml
+import os, yaml, warnings
 
 import matplotlib.pyplot as plt
 import matplotlib as mpl
@@ -931,8 +931,9 @@ def plot_intermediate_fitness(simulator: 'SNNSimulator' = None, values: np.ndarr
         # eps_len = simulator.reward_collector.get_episode_lengths()
         # eps_timestamp = np.cumsum(eps_len) * simulator.spike_coder.input_delay
         eps_timestamp = fitness_collector.get_timestamps(t_cutoff=t_cutoff, eps_cutoff=eps_cutoff)
-        agg_func = fitness_collector.fitness_agg_func
-        fts_type = fitness_collector.fitness_type
+        agg_func = str(fitness_collector.fitness_agg_func)
+        fts_type = str(fitness_collector.fitness_type)
+        collect_period = str(fitness_collector.fitness_collect_period)
     
     elif values is not None:
         # Assume values is a list of fitnesses
@@ -1051,11 +1052,14 @@ def plot_intermediate_fitness(simulator: 'SNNSimulator' = None, values: np.ndarr
             )
         # Plot when fitnesses are collected
         if plot_collect_fitness:
-            tmins = [r1.t for r0, r1 in zip(fitness_collector.records[:-1], fitness_collector.records[1:]) if r1.collect and not r0.collect]
-            tmaxs = [r1.t for r0, r1 in zip(fitness_collector.records[:-1], fitness_collector.records[1:]) if not r1.collect and r0.collect]
-            for (xmin, xmax) in zip(tmins, tmaxs + [T]):
-                rec = ax.axvspan(xmin, xmax, facecolor="gray", alpha=0.3)
-                ax.legend(handles=[mpl.patches.Patch(facecolor="gray")], labels=["Collect Fitness"], loc="lower left", fontsize=14)
+            if hasattr(fitness_collector.records[0], "collect"):
+                tmins = [r1.t for r0, r1 in zip(fitness_collector.records[:-1], fitness_collector.records[1:]) if r1.collect and not r0.collect]
+                tmaxs = [r1.t for r0, r1 in zip(fitness_collector.records[:-1], fitness_collector.records[1:]) if not r1.collect and r0.collect]
+                for (xmin, xmax) in zip(tmins, tmaxs + [T]):
+                    rec = ax.axvspan(xmin, xmax, facecolor="gray", alpha=0.3)
+                    ax.legend(handles=[mpl.patches.Patch(facecolor="gray")], labels=["Collect Fitness"], loc="lower left", fontsize=14)
+            else:
+                warnings.warn("Records of Fitness Collector has no 'collect' field. Cannot plot 'collect' bands in exploration plot")
 
         ax.set_xlim(t_min - x_eps, t_max + x_eps)
         if num_steps is not None:
@@ -1076,8 +1080,8 @@ def plot_intermediate_fitness(simulator: 'SNNSimulator' = None, values: np.ndarr
         ax.set_xlabel("Time (steps)")
 
     fig.text(0.5, 1.07, "Intermediate Fitness Over Time" if title is None else title, ha='center', fontsize=20)
-    fig.text(0.5, 1.04, f"Fitness Type: {fts_type.title()}", ha='center', fontsize=14)
-    fig.text(0.5, 1.01, f"{agg_func.title()} Fitness: {ft:.2f}", ha='center', fontsize=14)
+    fig.text(0.5, 1.04, f"Fitness: {ft:.2f}", ha='center', fontsize=16)
+    fig.text(0.5, 1.01, f"Fitness Type: {fts_type.title()} | Collect Period: {collect_period.title()} | Aggregate Function: {agg_func.title()}", ha='center', fontsize=12)
     if savepath is not None:
         print(f"Saving plot to {savepath}")
         plt.savefig(savepath, dpi=dpi)

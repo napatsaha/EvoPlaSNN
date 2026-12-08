@@ -491,6 +491,7 @@ class FitnessCollector(Protocol):
     episodic: bool
     fitness_type: str
     fitness_agg_func: str
+    fitness_collect_period: str
     minimise: bool
     best_fitness: float
     worst_fitness: float
