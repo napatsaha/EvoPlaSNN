@@ -44,7 +44,7 @@ FUNC_DICT = {
     "subtract": np.subtract,
     "multiply": np.multiply,
     "divide": safe_divide,
-    "const": make_const_func,
+    # "const": make_const_func,
 }
 
 FUNC_SYMBOLS = {
@@ -62,11 +62,19 @@ class CGP_Graph(Genome):
                  n_inputs: int, n_outputs: int, n_rows: int, n_cols: int, *,
                  genome: list = None, parameters: np.ndarray = None,
                  function_list: List[Callable] = None, arity: int = 2, levels_back: int = None, allow_input_anywhere: bool = False,
+                 add_constant_inputs: List[float] = None,
                  input_names: List[str] = None, output_names: List[str] = None,
                 #  mutation_rate: int | float = 0.1, mu_c: float = None, mu_f: float = None, mu_o: float = None,
                 #  mutation_method: Literal["point", "prob"] = "point",
                  seed: int = None):
-        self._ni = n_inputs
+        self._constant_inputs = []
+        if add_constant_inputs is not None:
+            assert isinstance(add_constant_inputs, Sequence | np.ndarray), f"Got type={type(add_constant_inputs)}"
+            assert all([isinstance(c, float | int) for c in add_constant_inputs]), f"Got value={add_constant_inputs}"
+            self._constant_inputs = [float(c) for c in add_constant_inputs]
+            # n_inputs += len(self._constant_inputs)
+        self._ni = n_inputs + len(self._constant_inputs)
+        self._ni_real = n_inputs # Number of non-constants inputs
         self._no = n_outputs
         self._nr = n_rows
         self._nc = n_cols
@@ -152,15 +160,18 @@ class CGP_Graph(Genome):
         self.input_names: List[str] = None
         self.output_names: List[str] = None
         if input_names is None:
-            if self.n_inputs <= 10:
-                self.input_names = ["x_%01d" % i for i in range(self.n_inputs)]
-            elif self.n_inputs <= 100:
-                self.input_names = ["x_%02d" % i for i in range(self.n_inputs)]
+            if self._ni_real <= 10:
+                self.input_names = ["x_%01d" % i for i in range(self._ni_real)]
+            elif self._ni_real <= 100:
+                self.input_names = ["x_%02d" % i for i in range(self._ni_real)]
             else:
-                self.input_names = ["x_%d" % i for i in range(self.n_inputs)]
+                self.input_names = ["x_%d" % i for i in range(self._ni_real)]
         else:
-            assert len(input_names) == self.n_inputs
+            assert len(input_names) == self._ni_real
             self.input_names = [str(name) for name in input_names]
+        # Add optional Constants to input names
+        if len(self._constant_inputs) > 0:
+            self.input_names += [str(c) for c in self._constant_inputs]
         # Process Output names
         if output_names is None:
             if self.n_outputs <= 10:
@@ -206,7 +217,11 @@ class CGP_Graph(Genome):
         ns = 1 if inp.ndim == 1 else inp.shape[0] # assume sample is in first dimension 
         inp = inp.T # Reshape for putting into output storage
         self.reset(ns_in=ns)
-        self._node_outputs[:self._ni, :] = inp
+        self._node_outputs[:self._ni_real, :] = inp
+        if len(self._constant_inputs) > 0:
+            # Fill constants
+            for i, c in enumerate(self._constant_inputs):
+                self._node_outputs[self._ni_real+i, :] = c
 
         for node in self._active_nodes:
             # Internal nodes
@@ -466,8 +481,12 @@ class CGP_Graph(Genome):
 
     @property
     def n_inputs(self):
-        """Number of input nodes"""
+        """Number of input nodes (including constants)"""
         return self._ni
+    @property
+    def n_variable_inputs(self):
+        """Number of variable inputs (excluding constants), i.e. inputs that come externally to the `forward()`"""
+        return self._ni_real
     @property
     def n_nodes(self):
         """Number of internal nodes"""

@@ -2,6 +2,13 @@
 v1.5
 ----
 
+v1.5.6.1 (2026-12-09)
+- Allow adding constants as inputs in CGP_Graph:
+    - This is done via `add_constant_inputs=` arg
+    - A new attribute `n_variable_inputs` or `_ni_real` which denotes inputs coming externally (without constants)
+    - Adjust how forward and reset works (by pre-filling with constants before computation)
+    - Added constants to input_names while displaying expression
+
 v1.5.6.0 (2026-12-09)
 - Added Constant function to CGP_Graph:
     - Const() function ignores all inputs and alwways return the same value
