@@ -1,7 +1,7 @@
 """
 Cartesian Genetic Programming: graph program, and learning rule
 """
-import copy
+import copy, re
 from typing import Any, Dict, List, Sequence, Tuple, Literal, Callable
 from enum import IntEnum
 
@@ -20,6 +20,17 @@ def safe_divide(x, y):
     # else:
     #     return x / y
 
+def make_const_func(c):
+    c = float(c)
+    def func(x, y):
+        return np.full_like(x, fill_value=c, dtype=float)
+    return func
+
+
+def extract_const_from_str(s):
+    m= re.match(r"^const\(([^()]+)\)", s)
+    return float(m.group(1))
+
 
 FUNCTION_LIST = [
     np.add,
@@ -32,7 +43,8 @@ FUNC_DICT = {
     "add": np.add,
     "subtract": np.subtract,
     "multiply": np.multiply,
-    "divide": safe_divide
+    "divide": safe_divide,
+    "const": make_const_func,
 }
 
 FUNC_SYMBOLS = {
@@ -84,11 +96,17 @@ class CGP_Graph(Genome):
                     self.function_list.append(f)
                     self._func_list_names.append(f.__name__)
                 elif isinstance(f, str):
-                    # Try getting function from numpy
+                    # Try getting function from available function
+                    f = str(f).lower()
                     try:
-                        func = FUNC_DICT.get(f)
+                        if f.startswith("const"):
+                            # Extract out constant part of the expression
+                            c = extract_const_from_str(f)
+                            func = make_const_func(c=c)
+                        else:
+                            func = FUNC_DICT.get(f)
                     except:
-                        raise Exception(f"Could not find function \'{f}\' from numpy")
+                        raise Exception(f"Could not find/construct function \'{f}\' from function list")
                     self.function_list.append(func)
                     self._func_list_names.append(f)
 
@@ -146,11 +164,11 @@ class CGP_Graph(Genome):
         # Process Output names
         if output_names is None:
             if self.n_outputs <= 10:
-                self.output_names = ["x_%01d" % i for i in range(self.n_outputs)]
+                self.output_names = ["y_%01d" % i for i in range(self.n_outputs)]
             elif self.n_outputs <= 100:
-                self.output_names = ["x_%02d" % i for i in range(self.n_outputs)]
+                self.output_names = ["y_%02d" % i for i in range(self.n_outputs)]
             else:
-                self.output_names = ["x_%d" % i for i in range(self.n_outputs)]
+                self.output_names = ["y_%d" % i for i in range(self.n_outputs)]
         else:
             assert len(output_names) == self.n_outputs
             self.output_names = [str(name) for name in output_names]
@@ -530,10 +548,15 @@ class CGP_Graph(Genome):
         elif self.n_inputs <= idx < self.n_input_internal_nodes:
             i, j = self.flat_to_coord(idx - self.n_inputs)
             c1, c2, f = self._genome_internal[i, j, :]
-            func = FUNC_SYMBOLS.get(self._func_list_names[f])
-            x1 = self._get_expr(c1)
-            x2 = self._get_expr(c2)
-            return f"({x1} {func} {x2})"
+            func_name = self._func_list_names[f]
+            if func_name.startswith("const"):
+                c = extract_const_from_str(func_name)
+                return f"{c}"
+            else:
+                func = FUNC_SYMBOLS.get(func_name)
+                x1 = self._get_expr(c1)
+                x2 = self._get_expr(c2)
+                return f"({x1} {func} {x2})"
         else:
             raise ValueError(f"Invalid node index: {idx}")
 
@@ -628,7 +651,7 @@ class CGP_Rule(BaseLearningRule, EvolvableLearningRule):
             levels_back=levels_back, allow_input_anywhere=allow_input_anywhere,
             # mutation_method=mutation_method, mutation_rate=mutation_rate, mu_c=mu_c, mu_f=mu_f, mu_o=mu_o,
             seed=seed,
-            input_names=self.input_order, output_names=self.output_order,
+            input_names=self.input_order, output_names=[f"delta_{x}" for x in self.output_order],
             **kwargs
         )
 

@@ -2,6 +2,13 @@
 v1.5
 ----
 
+v1.5.6.0 (2026-12-09)
+- Added Constant function to CGP_Graph:
+    - Const() function ignores all inputs and alwways return the same value
+    - Can be specified in function via "Const(x)" where x is the constant value to return
+    - Works by extracting float via regex in module function `extract_const_from_str()` and a function factory function `make_const_func`
+- Cosmetic improvements on default output_names, and learning-rule output names ("delta_**")
+
 v1.5.5.2 (2026-12-08)
 - FitnessCollector improvement:
     - Added new arg in init: `fitness_collect_period`, which controls which record to collect from
