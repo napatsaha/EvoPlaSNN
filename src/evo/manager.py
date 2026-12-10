@@ -1,10 +1,12 @@
 from pathlib import Path
 import logging
 import time
-from typing import List
+from typing import List, Dict
 import yaml
 import copy
 from tqdm import tqdm
+import multiprocessing as mp
+from multiprocessing.connection import Connection
 
 import numpy as np
 
@@ -13,6 +15,14 @@ from common.utils import create_solver
 from rl.eval import RL_Evaluator
 
 # from .base import BaseSolver
+
+# Target function to run in multi-processing
+def evaluate_solution(solution: Genome, conn: Connection, config: Dict, **kwargs):
+    evl = RL_Evaluator(config, create_dummy_rule=False, **config["evo_params"]["evaluator"])
+    # indiv = kwargs.get("inv_count")
+    fts_list, avg_fts, std_fts, behv = evl.evaluate(solution, **kwargs)
+    conn.send(avg_fts)
+    return avg_fts
 
 
 class EvoManager:
@@ -23,7 +33,7 @@ class EvoManager:
                  *, 
                  num_trials: int = 1, 
                  results_path: str = None,
-                 multiple_evaluators: bool = False,
+                 multiple_evaluators: bool = False, multiprocess: bool = False,
                  max_generations: int = None, max_stagnation: int = None,
                  use_target_fitness: bool = False, target_fitness: float = None, tolerance: float = 1e-6, 
                  record_classes: bool = False, save_best: int = 1, save_precision: int = 6,
@@ -32,7 +42,7 @@ class EvoManager:
                 #  update_inputs: bool = True,  # Whether to update input classes for each generation
                  **kwargs):
         self.multiple_evaluators = multiple_evaluators
-        
+        self._multi_process = multiprocess
 
         # Copied from rul_rl.py
         if "arule_params" in config:
@@ -195,28 +205,57 @@ class EvoManager:
                 # Set up evaluator before start of evaluation
                 # self.evaluator.setup_generation(gen_count=gen_count)
 
-                # Evaluate solution
-                for i, solution in tqdm(enumerate(solutions), desc="Populations", total=self.solver.popsize, position=1, leave=False):
-                    # self.evaluator.setup_individual(inv_count=i)
-                    if self.multiple_evaluators:
-                        fts_per_trial = []
-                        for evaluator in self.evaluators:
-                            fts_list, _, _, behv = evaluator.evaluate(solution, num_trials=self.num_trials, gen_count=gen_count, inv_count=i)
-                            # Since trials is split between multiple evaluators, only raw trial fitness list is used
-                            fts_per_trial.extend(fts_list)
-                        # Then average out separately across evaluators
-                        fitness_list[i] = np.mean(fts_per_trial, where=~np.isnan(fts_per_trial))
-                        # Since `behv` is the same for every trial, then we can just use the last one
-                        if self.measure_behaviour:
-                            behaviours.append(behv)
-                    else:
-                        try:
-                            fts_list, avg_fts, std_fts, behv = self.evaluator.evaluate(solution, num_trials=self.num_trials, gen_count=gen_count, inv_count=i)
-                        except:
-                            avg_fts = self._worst_fitness
-                        fitness_list[i] = avg_fts
-                        if self.measure_behaviour:
-                            behaviours.append(behv)
+                # Multi-processing Evaluation
+                if self._multi_process:
+                    workers: List[mp.Process] = []
+                    receiver_list: List[Connection] = []
+                    for i, solution in enumerate(solutions):
+                        # Create a pair of sender/receiver for each worker to communicate result
+                        recvr, sendr = mp.Pipe(duplex=False)
+                        process = mp.Process(target=evaluate_solution, kwargs=dict(
+                            solution=solution, config=self.config, conn=sendr, num_trials=self.num_trials, gen_count=gen_count, inv_count=i,
+                            trial_file = self.results_path / self.evaluator._fits_trial_file, 
+                            genome_file = self.results_path / self.evaluator._genome_file, 
+                            phenotype_file = self.results_path / self.evaluator._phenotype_file, 
+                            indiv_file = self.results_path / self.evaluator._fits_indiv_file,
+                            )
+                        )
+                        workers.append(process)
+                        receiver_list.append(recvr)
+                        process.start()
+
+                    for p in workers:
+                        p.join()
+
+                    for i, recv in enumerate(receiver_list):
+                        fitness_list[i] = recv.recv()
+
+                
+
+
+                # # Evaluate solution
+                else:
+                    for i, solution in tqdm(enumerate(solutions), desc="Populations", total=self.solver.popsize, position=1, leave=False):
+                        # self.evaluator.setup_individual(inv_count=i)
+                        if self.multiple_evaluators:
+                            fts_per_trial = []
+                            for evaluator in self.evaluators:
+                                fts_list, _, _, behv = evaluator.evaluate(solution, num_trials=self.num_trials, gen_count=gen_count, inv_count=i)
+                                # Since trials is split between multiple evaluators, only raw trial fitness list is used
+                                fts_per_trial.extend(fts_list)
+                            # Then average out separately across evaluators
+                            fitness_list[i] = np.mean(fts_per_trial, where=~np.isnan(fts_per_trial))
+                            # Since `behv` is the same for every trial, then we can just use the last one
+                            if self.measure_behaviour:
+                                behaviours.append(behv)
+                        else:
+                            try:
+                                fts_list, avg_fts, std_fts, behv = self.evaluator.evaluate(solution, num_trials=self.num_trials, gen_count=gen_count, inv_count=i)
+                            except:
+                                avg_fts = self._worst_fitness
+                            fitness_list[i] = avg_fts
+                            if self.measure_behaviour:
+                                behaviours.append(behv)
 
                 # Inform solver about fitnesses (and optionally behaviour)
                 if self.measure_behaviour:

@@ -39,6 +39,7 @@ class RL_Evaluator(Evaluator):
                  replace_parameters: bool = False,
                  measure_behaviour: bool = False,
                  behaviour_params: dict = None,
+                 create_dummy_rule: bool = True,
                  **kwargs
                  ):
         super().__init__()
@@ -159,7 +160,9 @@ class RL_Evaluator(Evaluator):
                 warnings.warn("'trigger_condition' already specified in 'lrule_params'. Ignoring 'update_condition' in 'simulator_params'")
             else:
                 self._lrule_params["trigger_condition"] = _trigger_condition
-        self.dummy_rule = create_learning_rule(self._lrule_type, **self._lrule_params) 
+        self.dummy_rule = None
+        if create_dummy_rule:
+            self.dummy_rule = create_learning_rule(self._lrule_type, **self._lrule_params) 
         # For backward compatibility
         self._use_old_learning_rule = False
         if learning_rule is not None:
@@ -178,6 +181,7 @@ class RL_Evaluator(Evaluator):
             self.bc_dim = num_grid ** len(self.dummy_rule.input_order)
         else:
             self.bc_func = None
+           
 
     def get_parameter_size(self):
         """
@@ -254,7 +258,9 @@ class RL_Evaluator(Evaluator):
 
 
     def evaluate(self, genome: np.ndarray | LearningRule | Genome = None, num_trials=1, 
-                 gen_count: int = None, inv_count: int = None) -> Tuple[List, float, float, ArrayLike]:
+                 gen_count: int = None, inv_count: int = None, 
+                 trial_file: str | Path = None, genome_file: str | Path = None, phenotype_file: str | Path = None, indiv_file: str | Path = None,
+                 ) -> Tuple[List, float, float, ArrayLike]:
         # Prepare output variables:
         fitnesses = []
         avg_fitness = None
@@ -266,7 +272,7 @@ class RL_Evaluator(Evaluator):
                 rule = genome
             elif isinstance(genome, Genome):
                 rule = create_learning_rule(self._lrule_type, parameters=genome.parameters, **self._lrule_params)
-            elif isinstance(genome, np.ndarray):
+            elif isinstance(genome, np.ndarray) and self.dummy_rule is not None:
                 if self._use_old_learning_rule:
                     rule = self.dummy_rule
                     rule.parameters = genome
@@ -280,7 +286,7 @@ class RL_Evaluator(Evaluator):
 
 
         else:
-            if self._use_old_learning_rule:
+            if self._use_old_learning_rule and self.dummy_rule is not None:
                 rule = self.dummy_rule
             raise ValueError("A solution must be specified to be evaluated. Supported types: np.ndarray | LearningRule | Genome")
 
@@ -291,8 +297,8 @@ class RL_Evaluator(Evaluator):
         t00 = time.time()
         if self.logger is not None:
             self.logger.info(f"Generation {gen_count}, Individual {inv_count}") 
-        self.write_genome(gen_count, inv_count, genome)
-        self.write_phenotype(gen_count, inv_count, rule)
+        self.write_genome(gen_count, inv_count, genome, file_name=genome_file)
+        self.write_phenotype(gen_count, inv_count, rule, file_name=phenotype_file)
 
         # Measure behaviour characteristics of the learning rule (currently assumed to be separate from fitness evaluation)
         if self.measure_behaviour:
@@ -325,7 +331,7 @@ class RL_Evaluator(Evaluator):
                 self.logger.info(f"Trial {i+1}/{num_trials}: Time taken: {t1 - t0:.4f} seconds.")
             # Get intermediate fitness across samples
             intermediate_fitness = self.simulator.get_intermediate_fitness() if self.record_inter_fitness else None
-            self.write_trial(gen_count, inv_count, i, fitness, intermediate_fitness, precision=self.precision)
+            self.write_trial(gen_count, inv_count, i, fitness, intermediate_fitness, precision=self.precision, file_name=trial_file)
         
         # if return_fitness_list:
         #     return fitnesses        
@@ -337,7 +343,7 @@ class RL_Evaluator(Evaluator):
         t10 = time.time()
         if self.logger is not None:
             self.logger.info(f"Individual evalution time: {t10 - t00:.4f} seconds")
-        self.write_indiv(gen_count, inv_count, avg_fitness, std_fitness)
+        self.write_indiv(gen_count, inv_count, avg_fitness, std_fitness, file_name=indiv_file)
 
         # if return_std:
         #     return avg_fitness, std_fitness
@@ -384,43 +390,63 @@ class RL_Evaluator(Evaluator):
         #         for j, cls in enumerate(pairs):
         #             f.write(f"Pair: {i:>2}, Class: {j:>2}, {cls.tolist()}\n")
 
-    def write_trial(self, gen: int, indiv: int, trial: int, fitness: float, inter_fitness: List[float] = None, precision: int = 1):
+    def write_trial(self, gen: int, indiv: int, trial: int, fitness: float, inter_fitness: List[float] = None, precision: int = 1,
+                    file_name: str | Path = None):
         """
         Records generation number, individual number, trial number, final fitness, and intermediate fitness at the end of each trial.
         """
-        if self.results_path is not None and self._fits_trial_file is not None:
-            with open(self.results_path / self._fits_trial_file, "a") as f:
-                if inter_fitness is not None:
-                    inter_fitness_str = ','.join([f"{fit:.{precision}f}" for fit in inter_fitness])
-                    f.write(f"{gen},{indiv},{trial},{fitness:.{precision}f},{inter_fitness_str}\n")
-                else:
-                    f.write(f"{gen},{indiv},{trial},{fitness:.{precision}f}\n")
+        if file_name is None:
+            if self.results_path is not None and self._fits_trial_file is not None:
+                file_name = self.results_path / self._fits_trial_file
+            else:
+                return
+        with open(file_name, "a") as f:
+            if inter_fitness is not None:
+                inter_fitness_str = ','.join([f"{fit:.{precision}f}" for fit in inter_fitness])
+                f.write(f"{gen},{indiv},{trial},{fitness:.{precision}f},{inter_fitness_str}\n")
+            else:
+                f.write(f"{gen},{indiv},{trial},{fitness:.{precision}f}\n")
 
-    def write_indiv(self, gen: int, indiv: int, avg_fitness: float, std_fitness: float, precision: int = 3):
+    def write_indiv(self, gen: int, indiv: int, avg_fitness: float, std_fitness: float, precision: int = 3,
+                    file_name: str | Path = None):
         """
         Records generation number, individual number, average fitness, and standard deviation of fitness for each individual.
         """
-        if self.results_path is not None and self._fits_indiv_file is not None:
-            with open(self.results_path / self._fits_indiv_file, "a") as f:
-                f.write(f"{gen},{indiv},{avg_fitness:.{precision}f},{std_fitness:.{precision}f}\n")
+        if file_name is None:
+            if self.results_path is not None and self._fits_indiv_file is not None:
+                file_name = self.results_path / self._fits_indiv_file
+            else:
+                return
+        with open(file_name, "a") as f:
+            f.write(f"{gen},{indiv},{avg_fitness:.{precision}f},{std_fitness:.{precision}f}\n")
 
-    def write_genome(self, gen: int, indiv: int, genome: np.ndarray, precision: int = 6):
+    def write_genome(self, gen: int, indiv: int, genome: np.ndarray, precision: int = 6,
+                    file_name: str | Path = None):
         """
         Records generation number, individual number, and genome for each individual.
         """
-        if self.results_path is not None and self._genome_file is not None:
-            with open(self.results_path / self._genome_file, "a") as f:
-                genome_str = ','.join([f"{param:.{precision}f}" for param in genome])
-                f.write(f"{gen},{indiv},{genome_str}\n")
+        if file_name is None:
+            if self.results_path is not None and self._genome_file is not None:
+                file_name = self.results_path / self._genome_file
+            else:
+                return
+        with open(file_name, "a") as f:
+            genome_str = ','.join([f"{param:.{precision}f}" for param in genome])
+            f.write(f"{gen},{indiv},{genome_str}\n")
 
-    def write_phenotype(self, gen: int, indiv: int, rule):
+    def write_phenotype(self, gen: int, indiv: int, rule: LearningRule | Genome,
+                    file_name: str | Path = None):
         """
         Records generation number, individual number, and phenotype for each rule.
-        """
-        if self.results_path is not None and self._phenotype_file is not None:
-            with open(self.results_path / self._phenotype_file, "a") as f:
-                pheno = str(rule).replace("\n", " ")
-                f.write(f"{gen},{indiv},\"{pheno}\"\n")
+        """        
+        if file_name is None:
+            if self.results_path is not None and self._phenotype_file is not None:
+                file_name = self.results_path / self._phenotype_file
+            else:
+                return
+        with open(file_name, "a") as f:
+            pheno = str(rule).replace("\n", " ")
+            f.write(f"{gen},{indiv},\"{pheno}\"\n")
 
 
     def close(self):

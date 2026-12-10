@@ -2,6 +2,13 @@
 v1.5
 ----
 
+branch: multi-process: vb0.1 (2026-12-10)
+- Introduced multi-processing in `EvoManager` which can be switched on/off via `multiprocess=` arg:
+    - A handy module function `evaluate_solution` create a RL_Evaluator then evaluate a solution
+    - Use Pipe to send and receive fitness results of each individual
+- RL_Evaluator.evaluate() can pass in file names for writing genome, phenotype, trial and indiv
+    - Able to control whether `dummy_rule` should be instantiated during init
+
 v1.5.6.1 (2026-12-09)
 - Allow adding constants as inputs in CGP_Graph:
     - This is done via `add_constant_inputs=` arg
