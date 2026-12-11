@@ -267,6 +267,7 @@ class RL_Evaluator(Evaluator):
         std_fitness = None
         behv = None
 
+        # TODO: Apply rule only after screening passed
         if genome is not None:
             if isinstance(genome, LearningRule):
                 rule = genome
@@ -303,6 +304,8 @@ class RL_Evaluator(Evaluator):
         # Measure behaviour characteristics of the learning rule (currently assumed to be separate from fitness evaluation)
         if self.measure_behaviour:
             behv = self.bc_func(rule=rule)
+
+        # TODO: Rule Screening
 
         for i in range(num_trials):
             # if self._log_info >= 1:

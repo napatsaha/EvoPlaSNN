@@ -1,5 +1,6 @@
 from copy import deepcopy
-from typing import List, Tuple
+import itertools
+from typing import Any, Dict, List, Tuple
 from importlib import import_module
 import warnings
 import yaml
@@ -140,6 +141,44 @@ LRULE_INPUT_BOUNDS = {
     "eligibility_custom": (-1, 1)
 }
 
+# Learning Rule Screening
+def check_minimum_active_inputs(rule: LearningRule, threshold: int) -> Tuple[bool, Dict[str, Any]]:
+    """Check whether the number of active inputs being used by the learning rule reaches the minimum threshold.
+    Returns True if number of active inputs is greater than or equal to threshold, otherwise return False.
+    Currently only applies to CGP_Rule, where inputs are not gauranteed to be utililsed in the funciton."""
+    cls_name = rule.__class__.__name__
+    if cls_name not in ("CGP_Graph", "CGP_Rule"):
+        warnings.warn(f"Cannot perform check on rules type {cls_name}, only on either `CGP_Rule` or `CGP_Graph`. Defaults to pass the check.")
+        return True, {}
+    active_inputs = rule.get_active_variable_inputs()
+    # Result
+    check = len(active_inputs) >= threshold
+    info = {"n_active_inputs": len(active_inputs), "threshold": threshold}
+    return check, info
+
+
+def check_output_variability(rule: LearningRule, threshold: float, num_bins: int, bounds: Dict[str, Tuple] = None) -> Tuple[bool, Dict[str, Any]]:
+    """
+    Checks whether there is sufficient variation within output, given a range of input value combinations. (To prevent constants output)
+
+    Returns True, if standard deviation of outputs is greater than threshold. Otherwise return False
+    """
+    # Construct inputs from range in bounds
+    if bounds is None:
+        bounds = {}
+    bounds = [LRULE_INPUT_BOUNDS.get(inp) if inp not in bounds else bounds.get(inp) for inp in rule.input_order]
+    expanded_inputs = [np.linspace(low, high, num_bins) for low, high in bounds]
+    inp = np.array([*itertools.product(*expanded_inputs)])
+    # Query Rules
+    outp = rule.forward(inp)
+    std = np.std(outp)
+    # Result
+    check = std >= threshold
+    info = {"std": std, "threshold": threshold}
+    return check, info
+
+
+# Behaviour Characterisation (for Novelty Search)
 def compute_lrule_bc(rule: LearningRule, inp: np.ndarray = None, normalise: bool = False, *,
                            num_bin=10, bounds=None) -> np.ndarray:
     assert isinstance(rule, LearningRule), "Currently only support Behaviour Characterisation for LearningRule"

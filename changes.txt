@@ -2,6 +2,11 @@
 v1.5
 ----
 
+v1.5.7.1 (2026-12-11)
+- `common.utils` Two new Functions for screening learning rules:
+    - `check_minimum_active_inputs()` for checking if (CGP-based) rules utilise a minimum number of inputs
+    - `check_output_variability()` for checking if rule's outputs are diverse enough (to avoid constant output)
+
 v1.5.7.0 (2026-12-11)
 - CGP_Graph:
     - Fixed `_func_list_names` not init properly when function_list is not specified
