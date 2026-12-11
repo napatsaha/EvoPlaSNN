@@ -96,7 +96,11 @@ class CGP_Graph(Genome):
         self.function_list = []
         self._func_list_names = []
         if function_list is None:
-            self.function_list = FUNCTION_LIST
+            # self.function_list = FUNCTION_LIST
+            # self._func_list_names = []
+            for f_name, func in FUNC_DICT.items():
+                self.function_list.append(func)
+                self._func_list_names.append(f_name)
         else:
             # Check if passed in function is a callable
             for f in function_list:
@@ -476,6 +480,23 @@ class CGP_Graph(Genome):
         n = self.coord_to_flat(i, j)
         return n * self._al + k
 
+    def get_active_inputs(self) -> List[int]:
+        """Return list of inputs which are contained in final expression in either of the output nodes"""
+        input_nodes = []
+        for node in self._genome_output:
+            if (node < self.n_inputs) and (node not in input_nodes):
+                input_nodes.append(node)
+        for internal_node in self.active_nodes:
+            i,j,f = self[internal_node]
+            for node in (i,j):
+                if (node < self.n_inputs) and (node not in input_nodes):
+                    input_nodes.append(node) 
+        return input_nodes
+
+    def get_active_variable_inputs(self) -> List[int]:
+        """Similar to `get_active_inputs()` but only return inputs which are not constants."""
+        return [node for node in self.get_active_inputs() if node < self.n_variable_inputs]
+
     def __equal__(self, other: 'CGP_Graph') -> bool:
         pass
 
@@ -722,6 +743,12 @@ class CGP_Rule(BaseLearningRule, EvolvableLearningRule):
             )
         )
         return d
+
+    def get_active_inputs(self) -> List[int]:
+        return self.graph.get_active_inputs()
+
+    def get_active_variable_inputs(self) -> List[int]:
+        return self.graph.get_active_variable_inputs()
 
     # @property
     # def size(self):

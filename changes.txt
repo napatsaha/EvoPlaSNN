@@ -2,6 +2,13 @@
 v1.5
 ----
 
+v1.5.7.0 (2026-12-11)
+- CGP_Graph:
+    - Fixed `_func_list_names` not init properly when function_list is not specified
+    - Added `get_active_inputs()` and `get_active_variable_inputs()` methods for returning which inputs were used in final output calculations (with and without constants)
+- CGP_Rule:
+    - Similar methods `get_active_inputs()` and `get_active_variable_inputs()` which call on graph's methods
+
 branch: multi-process: vb0.1 (2026-12-10)
 - Introduced multi-processing in `EvoManager` which can be switched on/off via `multiprocess=` arg:
     - A handy module function `evaluate_solution` create a RL_Evaluator then evaluate a solution
