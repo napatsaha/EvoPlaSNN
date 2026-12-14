@@ -2,6 +2,11 @@
 v1.5
 ----
 
+v1.5.7.2 (2026-12-14)
+- Added more consistent inputs and kwargs not syncing between `BaseLearningRule` and its children classes (mostly adding delta_eligibility and use_eligibility_custom)
+    - stdp.STDP_Rule, stdp.R_STDP_Rule, polynomial.SmallPolynomialRule, arithmetic.MultiplyLearningRule, ann.ANN_Rule
+- Some rudimentary checks to ensure inputs are what to be expected in STDP_Rule
+
 v1.5.7.1 (2026-12-11)
 - `common.utils` Two new Functions for screening learning rules:
     - `check_minimum_active_inputs()` for checking if (CGP-based) rules utilise a minimum number of inputs

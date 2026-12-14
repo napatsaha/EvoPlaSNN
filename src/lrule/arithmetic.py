@@ -26,7 +26,8 @@ class MultiplyLearningRule(BaseLearningRule, EvolvableLearningRule):
                 delta_weight: bool = False, delta_threshold: bool = False, delta_eligibility: bool = False,
                 use_trace_pre: bool = False, use_trace_post: bool = False, use_spike_pre: bool = False, use_spike_post: bool = False,
                 use_weights: bool = False, use_reward: bool = False, 
-                use_eligibility: bool = False, use_eligibility_pre: bool = False, use_eligibility_post: bool = False, use_eligibility_stdp: bool = False,
+                use_eligibility: bool = False, use_eligibility_pre: bool = False, use_eligibility_post: bool = False, 
+                use_eligibility_stdp: bool = False, use_eligibility_custom: bool = False,
                 **kwargs
                  ):
         BaseLearningRule.__init__(self, learning_rate=learning_rate, learning_rate_thr=learning_rate_thr, threshold_agg_func=threshold_agg_func, 
@@ -35,7 +36,8 @@ class MultiplyLearningRule(BaseLearningRule, EvolvableLearningRule):
                                   use_trace_pre=use_trace_pre, use_trace_post=use_trace_post, use_spike_pre=use_spike_pre, use_spike_post=use_spike_post, 
                                   use_weights=use_weights, use_reward=use_reward, 
                                   use_eligibility=use_eligibility, use_eligibility_pre=use_eligibility_pre, use_eligibility_post=use_eligibility_post, 
-                                  use_eligibility_stdp=use_eligibility_stdp, **kwargs)
+                                  use_eligibility_stdp=use_eligibility_stdp, use_eligibility_custom=use_eligibility_custom,
+                                  **kwargs)
         
         EvolvableLearningRule.__init__(self, parameters=parameters, genes=genes, genes_to_encode=genes_to_encode, gene_order=gene_order)
 

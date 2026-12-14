@@ -26,10 +26,12 @@ class SmallPolynomialRule(BaseLearningRule, EvolvableLearningRule):
                 parameters: ArrayLike = None, genes: List[Parameter] = None, 
                 genes_to_encode: List[Dict] | Dict[str, Dict] = None, gene_order: Sequence[str] = None, 
                 learning_rate: float = 1.0, learning_rate_thr: float = 0.1, threshold_agg_func: Literal["max", "min", "mean", "sum"] = "mean",
-                delta_weight: bool = True, delta_threshold: bool = False, delta_eligibility: bool = False,
-                use_trace_pre: bool = True, use_trace_post: bool = True, use_spike_pre: bool = True, use_spike_post: bool = True,
+                trigger_condition: Literal["on-timestep", "on-step", "on-reward", "on-end"] = None,
+                delta_weight: bool = False, delta_threshold: bool = False, delta_eligibility: bool = False,
+                use_trace_pre: bool = False, use_trace_post: bool = False, use_spike_pre: bool = False, use_spike_post: bool = False,
                 use_weights: bool = False, use_reward: bool = False, 
-                use_eligibility: bool = False, use_eligibility_pre: bool = False, use_eligibility_post: bool = False, use_eligibility_stdp: bool = False,
+                use_eligibility: bool = False, use_eligibility_pre: bool = False, use_eligibility_post: bool = False, 
+                use_eligibility_stdp: bool = False, use_eligibility_custom: bool = False,
                 **kwargs
         ):
         if sum([bool(delta_weight), bool(delta_threshold), bool(delta_eligibility)]) != 1:
@@ -47,7 +49,7 @@ class SmallPolynomialRule(BaseLearningRule, EvolvableLearningRule):
                                 use_trace_pre=use_trace_pre, use_trace_post=use_trace_post, use_spike_pre=use_spike_pre, use_spike_post=use_spike_post,
                                 use_weights=use_weights, use_reward=use_reward, 
                                 use_eligibility=use_eligibility, use_eligibility_pre=use_eligibility_pre, 
-                                use_eligibility_post=use_eligibility_post, use_eligibility_stdp=use_eligibility_stdp, 
+                                use_eligibility_post=use_eligibility_post, use_eligibility_stdp=use_eligibility_stdp, use_eligibility_custom=use_eligibility_custom,
                                 **kwargs)
 
         EvolvableLearningRule.__init__(self, parameters=parameters, genes=genes, genes_to_encode=genes_to_encode, gene_order=gene_order)

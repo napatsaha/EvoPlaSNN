@@ -19,23 +19,31 @@ class R_STDP_Rule(BaseLearningRule):
 
     def __init__(self, parameters = None, *, 
                  learning_rate: float = 1.0, learning_rate_thr: float = 0.1, threshold_agg_func: Literal["max", "min", "mean", "sum"] = "mean",
-                 delta_weight: bool = True, delta_threshold: bool = False,
-                #  use_trace_pre: bool = False, use_trace_post: bool = False, use_weights: bool = True, use_reward: bool = False, 
-                 use_eligibility: bool = False, use_eligibility_pre: bool = False, use_eligibility_post: bool = False, use_eligibility_stdp: bool = True,
-                 **kwargs):
-        if sum([use_eligibility_pre, use_eligibility_post, use_eligibility_stdp]) > 1:
+                trigger_condition: Literal["on-timestep", "on-step", "on-reward", "on-end"] = None,
+                delta_weight: bool = False, delta_threshold: bool = False, delta_eligibility: bool = False,
+                use_trace_pre: bool = False, use_trace_post: bool = False, use_spike_pre: bool = False, use_spike_post: bool = False,
+                use_weights: bool = False, use_reward: bool = False, 
+                use_eligibility: bool = False, use_eligibility_pre: bool = False, use_eligibility_post: bool = False, 
+                use_eligibility_stdp: bool = False, use_eligibility_custom: bool = False,
+                **kwargs):
+        if sum([use_eligibility_pre, use_eligibility_post, use_eligibility_stdp, use_eligibility_custom]) > 1:
             raise ValueError("Only one type of eligibility trace can be specified.")
 
         super().__init__(
-            learning_rate=learning_rate, learning_rate_thr=learning_rate_thr,
-            threshold_agg_func=threshold_agg_func, delta_weight=delta_weight, delta_threshold=delta_threshold,
-            # use_trace_pre=use_trace_pre, use_trace_post=use_trace_post,
-            use_weights=False, use_reward=True,
-            # use_eligibility=use_eligibility, 
-            use_eligibility_pre=use_eligibility_pre, 
-            use_eligibility_post=use_eligibility_post,
-            use_eligibility_stdp=use_eligibility_stdp
+            learning_rate=learning_rate, 
+            learning_rate_thr=learning_rate_thr,threshold_agg_func=threshold_agg_func, 
+            trigger_condition=trigger_condition, 
+            delta_weight=delta_weight, delta_threshold=delta_threshold, delta_eligibility=delta_eligibility,
+            use_trace_pre=use_trace_pre, use_trace_post=use_trace_post, use_spike_pre=use_spike_pre, use_spike_post=use_spike_post,
+            use_weights=use_weights, use_reward=use_reward,
+            use_eligibility=use_eligibility, use_eligibility_pre=use_eligibility_pre, use_eligibility_post=use_eligibility_post,
+            use_eligibility_stdp=use_eligibility_stdp, use_eligibility_custom=use_eligibility_custom,
+            **kwargs
         )
+        for inp in self.input_order:
+            if inp not in ('use_eligibility_pre', 'use_eligibility_post', 'use_eligibility_stdp', 'use_eligibility_custom', 'reward'):
+                raise AssertionError("STDP_Rule inputs must be from two of ('use_eligibility_pre', 'use_eligibility_post', 'use_eligibility_stdp', 'use_eligibility_custom', 'reward')" + \
+                                     f"Got unsupported input {inp} in {self.input_order}")
 
     def forward(self, inp):
         reward = inp[:, 0]
@@ -66,17 +74,31 @@ class STDP_Rule(BaseLearningRule, EvolvableLearningRule):
                  genes_to_encode: List[Dict] | Dict[str, Dict] = None, gene_order: Sequence[str] = None, 
                  coef_ltp: float = 1.0, coef_ltd: float = -1.0, 
                  learning_rate: float = 1.0, learning_rate_thr: float = 0.1, threshold_agg_func: Literal["max", "min", "mean", "sum"] = "mean",
-                 delta_weight: bool = True, delta_threshold: bool = False,
+                trigger_condition: Literal["on-timestep", "on-step", "on-reward", "on-end"] = None,
+                delta_weight: bool = False, delta_threshold: bool = False, delta_eligibility: bool = False,
+                use_trace_pre: bool = False, use_trace_post: bool = False, use_spike_pre: bool = False, use_spike_post: bool = False,
+                use_weights: bool = False, use_reward: bool = False, 
+                use_eligibility: bool = False, use_eligibility_pre: bool = False, use_eligibility_post: bool = False, 
+                use_eligibility_stdp: bool = False, use_eligibility_custom: bool = False,
                  **kwargs):
         self.coef_ltp = coef_ltp
         self.coef_ltd = coef_ltd
 
-        BaseLearningRule.__init__(self, learning_rate=learning_rate, learning_rate_thr=learning_rate_thr, threshold_agg_func=threshold_agg_func, 
-                         delta_weight=delta_weight, delta_threshold=delta_threshold, 
-                         use_trace_pre=True, use_trace_post=True, use_spike_pre=True, use_spike_post=True,
-                         use_weights=False, use_reward=False, 
-                         use_eligibility=False, use_eligibility_pre=False, use_eligibility_post=False, use_eligibility_stdp=False, 
-                         **kwargs)
+        BaseLearningRule.__init__(
+            self,             
+            learning_rate=learning_rate, 
+            learning_rate_thr=learning_rate_thr,threshold_agg_func=threshold_agg_func, 
+            trigger_condition=trigger_condition, 
+            delta_weight=delta_weight, delta_threshold=delta_threshold, delta_eligibility=delta_eligibility,
+            use_trace_pre=use_trace_pre, use_trace_post=use_trace_post, use_spike_pre=use_spike_pre, use_spike_post=use_spike_post,
+            use_weights=use_weights, use_reward=use_reward,
+            use_eligibility=use_eligibility, use_eligibility_pre=use_eligibility_pre, use_eligibility_post=use_eligibility_post,
+            use_eligibility_stdp=use_eligibility_stdp, use_eligibility_custom=use_eligibility_custom,
+            **kwargs)
+        for inp in self.input_order:
+            if inp not in ('trace_pre', 'trace_post', 'spike_pre', 'spike_post'):
+                raise AssertionError("STDP_Rule inputs must be exactly ('trace_pre', 'trace_post', 'spike_pre', 'spike_post')" + \
+                                     f"Got {self.input_order}")
         EvolvableLearningRule.__init__(self, parameters=parameters, genes=genes, genes_to_encode=genes_to_encode, gene_order=gene_order)
 
 
