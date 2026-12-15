@@ -158,17 +158,18 @@ class EvoManager:
                     genome_file = f"genome_env-{i:02d}.csv" if (self.log_genome and (i == 1)) else None
                 )
         else:
-            self.evaluator.setup_logger(
-                    self.results_path,
-                    logfile_name = "log_trials.log" if self.log_trial_info else None,
-                    fits_trial_file = "fitness_per_trial.csv" if self.log_trial_fts else None, 
-                    fits_indiv_file = "fitness_per_indiv.csv" if self.log_indiv else None, 
-                    genome_file = "genome.csv" if self.log_genome else None,
-                    phenotype_file = "log_phenotype.csv" if self.log_phenotype else None
+            eval_logger_name = self.evaluator.setup_logger(
+                self.results_path, multiprocessing_logger=self._multi_process,
+                logfile_name = "log_evals.log",
+                fits_trial_file = "fitness_per_trial.csv" if self.log_trial_fts else None, 
+                fits_indiv_file = "fitness_per_indiv.csv" if self.log_indiv else None, 
+                genome_file = "genome.csv" if self.log_genome else None,
+                phenotype_file = "log_phenotype.csv" if self.log_phenotype else None
             )
 
         # Setup solver logger
         self.solver.setup_logger(self.results_path)
+        return eval_logger_name
 
     def run(self, logging_freq: int = 1):
         """
@@ -218,6 +219,8 @@ class EvoManager:
                             genome_file = self.results_path / self.evaluator._genome_file, 
                             phenotype_file = self.results_path / self.evaluator._phenotype_file, 
                             indiv_file = self.results_path / self.evaluator._fits_indiv_file,
+                            get_mp_logger=self._multi_process,
+                            log_file = self.results_path / "log_evals.log"
                             )
                         )
                         workers.append(process)

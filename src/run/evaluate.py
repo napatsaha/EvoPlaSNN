@@ -254,7 +254,7 @@ def _plot_simulation_results(simulator: 'SNNSimulator', results_path, prefix, sa
 def evaluate_and_plot(results_path: Path | str = None, *, config_path: str | Path = None, num_steps: int = None, num_evals: int = 10,
          rule_id: int = 1, learning_rule: LearningRule = None,
          save_plots: bool = False, show_plots: bool = False, save_results: bool = False, eval_results: bool = True,
-         plot_params: dict = None, default_plot_flag: bool = True,
+         plot_params: dict = None, default_plot_flag: bool = False,
          verbose: bool = True, return_evaluator: bool = False) -> Tuple[float, float] | Evaluator:
 
     if results_path is not None:

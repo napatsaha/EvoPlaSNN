@@ -2,6 +2,20 @@
 v1.5
 ----
 
+v1.5.8.0 (2026-12-15)
+- Screening Tests + Logging for multiprocessing
+- RL_Evaluator:
+    - Added screening tests which screen each rule before evaluating in `.evaluate()`
+    - A handy method `_setup_logger()` for setting up handlers for logger, which is called in both `setup_logger()` in during `evaluate()`
+    - `setup_logger` return logger_name, and can retrieve a multiprocessing logger
+    - Added prefix (gen | ind) to each entry to be logged
+    - Clearer use of `log_level` (noted in class docstring)
+    - Changed default name of logging in Evaluator from `log_trials.log` to `log_evals.log`
+- Associated changes in EvoManager for setting up loggers in Evaluator based on whether using multiprocessing or not
+- `common.utils.create_screening_test()` factory function for returning nested screening test with kwargs pre-loaded
+- expression property for CGP_Rule and CGP_Graph for easier access
+- Changed default_plot_flag to False in `run/evaluate/evaluate_and_plot()`
+
 v1.5.7.2 (2026-12-14)
 - Added more consistent inputs and kwargs not syncing between `BaseLearningRule` and its children classes (mostly adding delta_eligibility and use_eligibility_custom)
     - stdp.STDP_Rule, stdp.R_STDP_Rule, polynomial.SmallPolynomialRule, arithmetic.MultiplyLearningRule, ann.ANN_Rule

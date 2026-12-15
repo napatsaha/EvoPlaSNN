@@ -1,9 +1,9 @@
 from copy import deepcopy
 import itertools
-from typing import Any, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Sequence, Tuple
 from importlib import import_module
 import warnings
-import yaml
+import yaml, sys
 
 import numpy as np
 
@@ -142,6 +142,30 @@ LRULE_INPUT_BOUNDS = {
 }
 
 # Learning Rule Screening
+def create_screening_test(name, **params) -> Tuple[Callable, str]:
+    func = getattr(sys.modules[__name__], name)
+    def new_func(rule):
+        # To support composite LearningRule
+        if rule.__class__.__name__ == "DualLearningRule":
+            info = {}
+            check = True
+            # Internal Rule
+            check_, info_ = func(rule.internal_rule, **{k: v if not isinstance(v, Sequence) else v[0] for k, v in params.items()})
+            check = check and check_
+            # info_["pass"] = check_
+            info["internal"] = info_
+            # External Rule
+            check_, info_ = func(rule.external_rule, **{k: v if not isinstance(v, Sequence) else v[1] for k, v in params.items()})
+            check = check and check_
+            # info_["pass"] = check_
+            info["external"] = info_
+        else:
+            check, info = func(rule, **params)
+        # info["test_name"] = func.__name__
+        return check, info
+    return new_func, func.__name__
+
+
 def check_minimum_active_inputs(rule: LearningRule, threshold: int) -> Tuple[bool, Dict[str, Any]]:
     """Check whether the number of active inputs being used by the learning rule reaches the minimum threshold.
     Returns True if number of active inputs is greater than or equal to threshold, otherwise return False.
@@ -153,7 +177,7 @@ def check_minimum_active_inputs(rule: LearningRule, threshold: int) -> Tuple[boo
     active_inputs = rule.get_active_variable_inputs()
     # Result
     check = len(active_inputs) >= threshold
-    info = {"n_active_inputs": len(active_inputs), "threshold": threshold}
+    info = {"pass": check, "n_active_inputs": len(active_inputs), "threshold": threshold, "expression": rule.expression}
     return check, info
 
 
@@ -171,10 +195,10 @@ def check_output_variability(rule: LearningRule, threshold: float, num_bins: int
     inp = np.array([*itertools.product(*expanded_inputs)])
     # Query Rules
     outp = rule.forward(inp)
-    std = np.std(outp)
+    std = np.std(outp).round(4)
     # Result
-    check = std >= threshold
-    info = {"std": std, "threshold": threshold}
+    check = bool(std >= threshold)
+    info = {"pass": check, "std": float(std), "threshold": threshold, "expression": rule.expression}
     return check, info
 
 

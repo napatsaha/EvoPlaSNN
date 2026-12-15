@@ -2,14 +2,16 @@ import logging
 import copy
 import time
 from pathlib import Path
-from typing import Dict, Any, List, Sequence, Union, Tuple
+from typing import Callable, Dict, Any, List, Sequence, Union, Tuple
 import warnings
+import multiprocessing as mp
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from common.base import Genome, LearningRule, Evaluator
 from common.utils import create_learning_rule, make_bc_func, create_collector, create_environment
+from common import utils as cmutils
 from snn import SNN, SNNSimulator
 # from snn.spikegen import BinaryClassGenerator
 import snn.spikegen as spkgen
@@ -23,7 +25,22 @@ from rl import BaseMaze
 
 from common.base import SpikeCoder
 
+
+_valid_screening_test = ("check_minimum_active_inputs", "check_output_variability")
+
+
 class RL_Evaluator(Evaluator):
+    """
+    Evaluator for most RL tasks
+
+    Note on log_level:
+    0 -- Nothing logged
+    1 -- Only log aggregate information for each individual
+    2 -- log trial information for each individual
+
+    Args:
+        Evaluator (_type_): _description_
+    """
     def __init__(self, 
                  params: Dict, *,
                  env_params: Dict = None,
@@ -40,6 +57,7 @@ class RL_Evaluator(Evaluator):
                  measure_behaviour: bool = False,
                  behaviour_params: dict = None,
                  create_dummy_rule: bool = True,
+                 screening_tests: Dict[str, Any] = None,
                  **kwargs
                  ):
         super().__init__()
@@ -57,7 +75,7 @@ class RL_Evaluator(Evaluator):
         #     else:
         #         raise ValueError("Either 'simulator_params.num_steps' or ('env_params.max_steps' and 'simulator_params.num_episodes') must be specified in params.")
         self.results_path: Path = None
-        self._log_info = int(log_level)
+        self._log_level = int(log_level)
         self.record_info = bool(record_info)
         self.record_inter_fitness = record_inter_fitness
         self.precision = precision if not record_inter_fitness else 1
@@ -181,6 +199,19 @@ class RL_Evaluator(Evaluator):
             self.bc_dim = num_grid ** len(self.dummy_rule.input_order)
         else:
             self.bc_func = None
+
+        # Screening tests
+        self._screening_tests: List[Callable] = []
+        self._screening_test_names: List[str] = []
+        if screening_tests is not None:
+            for test, test_params in screening_tests.items(): 
+                if test not in _valid_screening_test:
+                    raise AssertionError(f"Unsupported screening test: {test}. Must be one of {_valid_screening_test}")
+                func, test_name = cmutils.create_screening_test(test, **test_params)
+                # test_func = lambda rule: func(rule, **test_params)
+                self._screening_tests.append(func)
+                self._screening_test_names.append(test_name)
+
            
 
     def get_parameter_size(self):
@@ -206,26 +237,40 @@ class RL_Evaluator(Evaluator):
     def get_worst_fitness(self) -> float:
         return self.fitness_collector.worst_fitness
 
-    def setup_logger(self, results_path: Path = None, 
+    def _setup_logger(self, logger: logging.Logger, logfile: str | Path = None):
+        handler = logging.StreamHandler() if logfile is None else logging.FileHandler(logfile)
+        formatter = logging.Formatter('%(asctime)s - %(message)s')
+        handler.setFormatter(formatter)
+        # Logging level
+        logger.setLevel(logging.INFO)
+        if not logger.hasHandlers():
+            # Prevent adding multiple handlers if logger is already configured
+            logger.addHandler(handler)
+
+    def setup_logger(self, results_path: Path = None, multiprocessing_logger: bool = False,
                      logfile_name: str = None, fits_trial_file: str = None, 
                      fits_indiv_file: str = None, genome_file: str = None,
                      phenotype_file: str = None,
-                     logger_name: str = "SNN_Evaluator"):
+                     logger_name: str = "RL_Evaluator") -> str:
         self.results_path = results_path
         # self._log_info = max(0, self._log_info)
         # Set up logging to record runtime information
         # self._logfile_name = "log_trials.log"
-        self._logfile_name = logfile_name
-        if self._logfile_name is not None:
-            handler = logging.StreamHandler() if results_path is None else logging.FileHandler(results_path / self._logfile_name)
-            formatter = logging.Formatter('%(asctime)s - %(message)s')
-            handler.setFormatter(formatter)
-            self.logger = logging.getLogger(logger_name if logger_name is not None else __name__)
-            self.logger.setLevel(logging.INFO)
-            if self.logger.hasHandlers():
-                # Prevent adding multiple handlers if logger is already configured
-                self.logger.handlers.clear()
-            self.logger.addHandler(handler)
+        self._logfile_path = results_path / logfile_name if logfile_name is not None else None
+        if logfile_name is not None and self.log_level > 0:
+            if multiprocessing_logger:
+                self.logger = mp.get_logger()
+            else:
+                self.logger = logging.getLogger(logger_name if logger_name is not None else __name__)
+            self._setup_logger(self.logger, logfile=self._logfile_path)
+            # handler = logging.StreamHandler() if results_path is None else logging.FileHandler(results_path / self._logfile_name)
+            # formatter = logging.Formatter('%(asctime)s - %(message)s')
+            # handler.setFormatter(formatter)
+            # self.logger.setLevel(logging.INFO)
+            # if self.logger.hasHandlers():
+            #     # Prevent adding multiple handlers if logger is already configured
+            #     self.logger.handlers.clear()
+            # self.logger.addHandler(handler)
 
         # Setup three csv files: 
         # one for recording fitnesses in each trial
@@ -256,10 +301,13 @@ class RL_Evaluator(Evaluator):
                 with open(self.results_path / self._phenotype_file, "w") as f:
                     f.write("gen,indiv,phenotype\n")
 
+        return logger_name
+
 
     def evaluate(self, genome: np.ndarray | LearningRule | Genome = None, num_trials=1, 
                  gen_count: int = None, inv_count: int = None, 
                  trial_file: str | Path = None, genome_file: str | Path = None, phenotype_file: str | Path = None, indiv_file: str | Path = None,
+                 logger_name: str = None, get_mp_logger: bool = False, log_file: str | Path = None,
                  ) -> Tuple[List, float, float, ArrayLike]:
         # Prepare output variables:
         fitnesses = []
@@ -267,7 +315,23 @@ class RL_Evaluator(Evaluator):
         std_fitness = None
         behv = None
 
-        # TODO: Apply rule only after screening passed
+        # Retrieve logger if needed
+        if logger_name is not None:
+            self.logger = logging.getLogger(logger_name)
+            self.logger.setLevel(logging.INFO)
+        if get_mp_logger:
+            self.logger = mp.get_logger()
+        if self.logger is not None:
+            self._setup_logger(self.logger, logfile=log_file)
+
+        # Prefix for logging
+        prefix = f"Gen {gen_count} | Ind {inv_count} - "
+
+        # Record rule genotype and phenotype inof regardless of screening tests
+        if self.logger is not None and self.log_level >= 1:
+            self.logger.info(prefix + "Starting evaluation") 
+
+        # Extract Genome vs Learning Rule
         if genome is not None:
             if isinstance(genome, LearningRule):
                 rule = genome
@@ -284,20 +348,25 @@ class RL_Evaluator(Evaluator):
                     rule = create_learning_rule(self._lrule_type, parameters=genome, **self._lrule_params)
             else:
                 raise ValueError("Parameters passed into evaluate must be either 'LearningRule', 'Genome' or an 'ArrayLike' object.")
-
-
         else:
             if self._use_old_learning_rule and self.dummy_rule is not None:
                 rule = self.dummy_rule
             raise ValueError("A solution must be specified to be evaluated. Supported types: np.ndarray | LearningRule | Genome")
-
-        # Replace Network's learning rule with the one to evaluate
-        self.snn.learning_rule = rule
         genome: np.ndarray = rule.parameters
 
-        t00 = time.time()
-        if self.logger is not None:
-            self.logger.info(f"Generation {gen_count}, Individual {inv_count}") 
+        # Perform screening test (if applicable)
+        check_result = []
+        for test, test_name in zip(self._screening_tests, self._screening_test_names):
+            check, info = test(rule)
+            check_result.append(check)
+            if not check:
+                if self.log_level >= 1:
+                    self.logger.info(prefix + f"Failed test '{test_name}' with info {info}")
+
+        # TODO: First apply genes to whole network, then synapses
+        # Apply rule to simulator and network
+        self.snn.learning_rule = rule
+
         self.write_genome(gen_count, inv_count, genome, file_name=genome_file)
         self.write_phenotype(gen_count, inv_count, rule, file_name=phenotype_file)
 
@@ -305,8 +374,16 @@ class RL_Evaluator(Evaluator):
         if self.measure_behaviour:
             behv = self.bc_func(rule=rule)
 
-        # TODO: Rule Screening
+        # Early termination if the rule did not pass 1 of the screening tests
+        if any((not check for check in check_result)):
+            avg_fitness = self.fitness_collector.worst_fitness
+            std_fitness = 0.0
+            # Need to record the fitnesses to be used in plot_fitness_gen
+            self.write_indiv(gen_count, inv_count, avg_fitness, std_fitness, file_name=indiv_file)
+            return fitnesses, avg_fitness, std_fitness, behv
 
+        # Start evaluation
+        t00 = time.time()
         for i in range(num_trials):
             # if self._log_info >= 1:
             #     self.logger.info(f"Trial {i+1}/{num_trials}: Starting Evaluation...")
@@ -330,8 +407,8 @@ class RL_Evaluator(Evaluator):
             fitness = self.fitness_collector.get_fitness()
             fitnesses.append(fitness)
 
-            if self.logger is not None:
-                self.logger.info(f"Trial {i+1}/{num_trials}: Time taken: {t1 - t0:.4f} seconds.")
+            if self.logger is not None  and self.log_level >= 2:
+                self.logger.info(prefix + f"Trial {i+1}/{num_trials}: Fitness: {fitness} | Time taken: {t1 - t0:.4f} seconds.")
             # Get intermediate fitness across samples
             intermediate_fitness = self.simulator.get_intermediate_fitness() if self.record_inter_fitness else None
             self.write_trial(gen_count, inv_count, i, fitness, intermediate_fitness, precision=self.precision, file_name=trial_file)
@@ -344,8 +421,8 @@ class RL_Evaluator(Evaluator):
         
 
         t10 = time.time()
-        if self.logger is not None:
-            self.logger.info(f"Individual evalution time: {t10 - t00:.4f} seconds")
+        if self.logger is not None  and self.log_level >= 1:
+            self.logger.info(prefix + f"Finished Evaluation | Avg Fitness: {avg_fitness} (STD: {std_fitness}) |  Time taken: {t10 - t00:.4f} seconds")
         self.write_indiv(gen_count, inv_count, avg_fitness, std_fitness, file_name=indiv_file)
 
         # if return_std:
@@ -463,4 +540,4 @@ class RL_Evaluator(Evaluator):
         Level 1: Genome and Individual average fitness recorded
         Level 2: Trial intermediate fitness recorded
         """
-        return self._log_info
+        return self._log_level

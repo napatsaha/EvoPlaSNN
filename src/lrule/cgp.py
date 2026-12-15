@@ -640,8 +640,12 @@ class CGP_Graph(Genome):
         s = s.rstrip("\n")
         print(s)
 
-    def __str__(self):
+    @property
+    def expression(self) -> str:
         return self._expr
+
+    def __str__(self):
+        return self.expression
 
     def __repr__(self):
         return f"CGP_Graph({self._tuplify_genome()}, \nn_inputs={self.n_inputs}, n_rows={self.n_rows}, n_cols={self.n_cols}, n_outputs={self.n_outputs}, " + \
@@ -764,6 +768,10 @@ class CGP_Rule(BaseLearningRule, EvolvableLearningRule):
 
     # Alias
     # genome = parameters
+
+    @property
+    def expression(self) -> str:
+        return self.graph.expression
 
     def __repr__(self):
         return f"CGP_Rule(\ngraph={repr(self.graph)}, \ninput_order={self.input_order}, outputs={self.output_order}, \nlearning_rate={self.learning_rate:.3g}, trigger_condition={self.trigger_condition}\n)"
