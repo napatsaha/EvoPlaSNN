@@ -2,6 +2,17 @@
 v1.5
 ----
 
+v1.5.9.0 (2026-12-16)
+- Fixes in neuron spiking and resetting:
+    - Reintroduce `ignore_threshold` as `ignore_threshold_wta` to make it clearer that it only affects wta cases
+        - `_set_spike_wta()` will no longer consider threshold, if `ignore_threshold_wta=True`
+    - Reset_condition now affects membrane reset regardless of WTA
+    - Added `reset_condition='spike'` (same as 'only-winner') but clearer for non-WTA cases (and make it default)
+    - `stochastic_type` can now be None
+- Plotting improvements:
+    - Added `w_min=` and `w_max=` to `plot_weight_over_time()`
+    - Added `plot_reward` panel in `plot_intermediate_fitness()` and `window_size_reward=` kwarg
+
 v1.5.8.0 (2026-12-15)
 - Screening Tests + Logging for multiprocessing
 - RL_Evaluator:

@@ -64,9 +64,9 @@ class NeuronLayer(NeuronLayerProtocol):
                  softmax_temp: float = 1.0, minimum_exploration_rate: float = 1e-3,
                  epsilon: float = 0.1,
                  spike_condition: Literal["every", "input"] = None,
-                 ignore_threshold: bool = None,
+                 ignore_threshold_wta: bool = True,
                  reset_mechanism: Literal["rest", "zero", "subtract"] = "rest", mem_rest: float = 0.0, 
-                 reset_condition: Literal["only-winner", "all-above", "all", "spike-and-above"] = "all-above", delayed_wta: bool = False, 
+                 reset_condition: Literal["spike", "only-winner", "all-above", "all", "spike-and-above"] = "spike", delayed_wta: bool = False, 
                  trace_amp: float = 1.0, #trace_type: Literal["dx1", "dx2", "dx3", "dx4"] = None,
                  trace_type: Literal["cumulative", "recent", "dx1", "dx2", "dx3", "dx4", "none"] = "recent"):
         """
@@ -120,8 +120,8 @@ class NeuronLayer(NeuronLayerProtocol):
             spike_condition (Literal["every", "input"]): DEPRECATED. When is spiking being considered. If `input`, only when there is an input current; Otherwise "every". 
                 Future versions will only use `spike_condition="every"` to avoid confusion. Defaults to "every".
 
-            ignore_threshold (bool, optional): DEPRECATED. Whether to consider spiking when all membrane potentials are below threshold.
-                Only relevant if `spike_method="stochastic"` and `spike_condition="input"`. Defaults to False.
+            ignore_threshold_wta (bool, optional): Whether to consider threshold when setting spike when WTA.
+                Only relevant if `wta=True`. Defaults to False.
 
             reset_mechanism (Literal["rest", "zero", "subtract"] = "rest"): When a neuron spikes, how should its membrane potential be reduced. Defaults to "rest".
                 - If "rest": reset to `mem_rest`
@@ -131,7 +131,7 @@ class NeuronLayer(NeuronLayerProtocol):
             mem_rest (float, optional): Resting membrane potential. Affects membrane decay update (using this as a reference), and also reset value if `reset_mechanism="rest"`. 
                 Defaults to 0.0.
 
-            reset_condition (Literal["only-winner", "all-above", "all", "none"]): Which neuron should have its membrane reset after spiking. 
+            reset_condition (Literal["spike", "only-winner", "all-above", "all", "none"]): Which neuron should have its membrane reset after spiking. 
                 Only relevant if `wta=True`. Defaults to "all-above".
                 - If reset_condition == "only-winner", 
                     only the neuron that spiked (winner) gets their membrane reset.
@@ -181,7 +181,8 @@ class NeuronLayer(NeuronLayerProtocol):
         # Spiking method: Stochasticity
         self._spike_method = spike_method
         self._stochastic_spike = spike_method == "stochastic"
-        assert stochastic_type in ("softmax", "epsilon", "membrane_noise"), "Unsupported stochastic type. " + f"Got {stochastic_type}"
+        if stochastic_type is not None:
+            assert stochastic_type in ("softmax", "epsilon", "membrane_noise"), "Unsupported stochastic type. " + f"Got {stochastic_type}"
         self._stochastic_type = stochastic_type if self._stochastic_spike else None
         self._decayable = bool(decayable) if self._stochastic_spike else None  # Determines if spike_method and softmax_temp can be set externally
         # Stochastic: softmax
@@ -204,9 +205,9 @@ class NeuronLayer(NeuronLayerProtocol):
         self._spike_cond_every = self.spike_condition == "every"
         self._spike_cond_input = self.spike_condition == "input"
 
-        if ignore_threshold is not None:
-            warnings.warn("'ignore_threshold' has been deprecated. Threshold will no longer be ignored, i.e. `_ignore_threshold = False`", category=FutureWarning)
-        self._ignore_threshold = False if ignore_threshold is None else ignore_threshold
+        # if ignore_threshold_wta is not None:
+        #     warnings.warn("'ignore_threshold' has been deprecated. Threshold will no longer be ignored, i.e. `_ignore_threshold = False`", category=FutureWarning)
+        self._ignore_threshold_wta = False if ignore_threshold_wta is None else ignore_threshold_wta
 
         # Reset parameters
         self._init_threshold = threshold
@@ -215,7 +216,7 @@ class NeuronLayer(NeuronLayerProtocol):
         # if delayed_wta == True:
         #     reset_condition = "only-winner" # Backwards compatibility
         self.reset_condition = reset_condition
-        self._reset_cond_one = reset_condition == "only-winner"
+        self._reset_cond_spk = (reset_condition == "only-winner") or (reset_condition == "spike")
         self._reset_cond_abv = reset_condition == "all-above"
         self._reset_cond_all = reset_condition == "all"
         self._reset_cond_union = reset_condition == "spike-and-above"
@@ -279,23 +280,23 @@ class NeuronLayer(NeuronLayerProtocol):
         Reset membrane potential based on `reset_condition` and whether winner-take-all is enabled.
         """
         cond = False
-        if self.wta:
-            if self._reset_cond_one:
-            #   only the neuron that spiked (winner) gets their membrane reset.
-            #   Other non-spiking neurons with membranes above threshold, will automatically spike in the next step (hence, delayed)
-                cond = self.spike.astype(bool)
-            elif self._reset_cond_abv:
-            #   all neurons with membranes above thresholds get reset, regardless of whether or not they spiked.
-                cond = (self.membrane >= self.threshold)
-            elif self._reset_cond_union:
-                # union over spiking neurons, and any neuron with membrane above threshold
-                cond = np.logical_or(self.membrane >= self.threshold, self.spike)
-            elif self._reset_cond_all:
-            #   all neurons get reset, regardless of their previous membrane potentials.
-                cond = True
-        else:
-            # Reset normally if not Winner-Take-All
+        # if self.wta:
+        if self._reset_cond_spk:
+        #   only the neuron that spiked (winner) gets their membrane reset.
+        #   Other non-spiking neurons with membranes above threshold, will automatically spike in the next step (hence, delayed)
             cond = self.spike.astype(bool)
+        elif self._reset_cond_abv:
+        #   all neurons with membranes above thresholds get reset, regardless of whether or not they spiked.
+            cond = (self.membrane >= self.threshold)
+        elif self._reset_cond_union:
+            # union over spiking neurons, and any neuron with membrane above threshold
+            cond = np.logical_or(self.membrane >= self.threshold, self.spike)
+        elif self._reset_cond_all:
+        #   all neurons get reset, regardless of their previous membrane potentials.
+            cond = True
+        # else:
+            # Reset normally if not Winner-Take-All
+            # cond = self.spike.astype(bool)
         if self._reset_mech_rest:
             self.membrane[cond] = self.mem_rest
         elif self._reset_mech_subt:
@@ -364,12 +365,20 @@ class NeuronLayer(NeuronLayerProtocol):
                 self._set_spike_wta(above_thr)
 
     def _set_spike_wta(self, above_thr):
-        # above_thr = self.membrane >= self.threshold
-        if sum(above_thr) == 0:
-            return
-        elif sum(above_thr) == 1:
-            idx = np.where(above_thr)[0]
-        elif sum(above_thr) > 0:
+        if not self._ignore_threshold_wta:
+            if sum(above_thr) == 0:
+                return
+                # idx = np.argmax(self.membrane)
+            if sum(above_thr) == 1:
+                idx = np.where(above_thr)[0]
+            elif sum(above_thr) > 0:
+                if self.tie_handling_wta == "all":
+                    idx = np.where(above_thr)[0]
+                elif self.tie_handling_wta == "first":
+                    idx = np.argmax(above_thr)
+                elif self.tie_handling_wta == "random":
+                    idx = np.random.choice(np.where(above_thr)[0])
+        else:
             where_max = self.membrane == max(self.membrane)
             if sum(where_max) > 1:
                 # If ties, 

@@ -492,7 +492,7 @@ def plot_weight_over_time(simulator: 'SNNSimulator' = None, values: List[np.ndar
                           figsize=None, dpi: int = 100,
                           title: str = None, x_min=None, x_max=None, t_max=None, t_min=None,
                           x_scale: float = 1, y_scale: float = 1,
-                          w_eps: float = 0.1,
+                          w_eps: float = 0.1, w_min: float = None, w_max: float = None,
                           sample_freq: int = 1,
                           synapse_layer: int = 0, 
                           savepath=None, show=True, line_kw={}):
@@ -520,8 +520,8 @@ def plot_weight_over_time(simulator: 'SNNSimulator' = None, values: List[np.ndar
         post_id = [*range(w_mat.shape[1])]
 
     nrow, ncol = w_mat.shape[:2]
-    wmax = np.max(w_mat) + w_eps
-    wmin = np.min(w_mat) - w_eps
+    wmax = np.max(w_mat) + w_eps if w_max is None else float(w_max)
+    wmin = np.min(w_mat) - w_eps if w_min is None else float(w_min)
 
     figsize=(x_scale*ncol, y_scale*nrow) if figsize is None else figsize
     fig, axs = plt.subplots(nrow, ncol, figsize=figsize, dpi=dpi,
@@ -910,7 +910,8 @@ def plot_eligibility_traces(simulator: 'SNNSimulator' = None, values: np.ndarray
 
 def plot_intermediate_fitness(simulator: 'SNNSimulator' = None, values: np.ndarray = None, fitness_collector: base.FitnessCollector = None, *, 
                               plot_exploration: bool = False, exploration_labels: List[str] = None,
-                              plot_collect_fitness: bool = True, plot_food_counts: bool = False,
+                              plot_collect_fitness: bool = True, plot_food_counts: bool = False, 
+                              plot_rewards: bool = False, window_size_reward: int = 200,
                               plot_seasonal_bands: bool = False, season_cmap: str = "Set2", season_labels: List[str] = None,
                               t_cutoff: int = None, eps_cutoff: int = None, fts_yaxis_line: float = None,
                               num_steps: int = None, timestamps: np.ndarray = None,
@@ -973,7 +974,7 @@ def plot_intermediate_fitness(simulator: 'SNNSimulator' = None, values: np.ndarr
     if t_min is None:
         t_min = max(0, t_max - t_range)
 
-    n_rows = int(plot_exploration) + int(plot_food_counts) + 1
+    n_rows = 1 + int(plot_exploration) + int(plot_food_counts) + int(plot_rewards)
     if figsize is None:
         figsize = (((t_max - t_min) * x_scale, 10 * y_scale * (n_rows)))
     fig, axs = plt.subplots(n_rows, 1, figsize=figsize, dpi=dpi,
@@ -1020,6 +1021,26 @@ def plot_intermediate_fitness(simulator: 'SNNSimulator' = None, values: np.ndarr
     ax.set_xlabel("Time (steps)")
     ax.set_ylabel(fts_type.title())
     ax_i += 1
+
+    ## Reward plot (optional)
+    if plot_rewards:
+        ax: Axes = axs[ax_i, 0] 
+        fitness_collector.fitness_type = "reward"
+        rews = fitness_collector.get_intermediate_fitness()
+        rew_filter = np.ones(window_size_reward) / window_size_reward
+        rew_avg = np.convolve(rews, rew_filter, mode="same")
+
+        # ax.plot(ts, rews, 
+        #     color="gray", alpha=0.8,
+        #     drawstyle="steps-pre",
+        #     linewidth=1, label="Intermediate Fitness",
+        #     marker="o", markersize=5)
+        ax.plot(ts, rew_avg, color="gray", linewidth=1, )
+        
+        ax.set_xlabel("Time (steps)")
+        ax.set_ylabel("Reward" + f"\nAvg window: {window_size_reward}")
+
+        ax_i += 1
 
     ## Exploration rate plot
     if plot_exploration:
