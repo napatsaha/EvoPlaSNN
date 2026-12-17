@@ -927,8 +927,8 @@ def plot_intermediate_fitness(simulator: 'SNNSimulator' = None, values: np.ndarr
             T = simulator.num_steps
         else:
             T = fitness_collector.records[-1].t
-        fts = fitness_collector.get_intermediate_fitness(t_cutoff=t_cutoff, eps_cutoff=eps_cutoff, collect_only=False)
-        ft = fitness_collector.get_fitness(t_cutoff=t_cutoff, eps_cutoff=eps_cutoff)
+        fts = fitness_collector.get_intermediate_fitness(fitness_type=None, collect_period="all")
+        ft = fitness_collector.get_fitness()
         # eps_len = simulator.reward_collector.get_episode_lengths()
         # eps_timestamp = np.cumsum(eps_len) * simulator.spike_coder.input_delay
         eps_timestamp = fitness_collector.get_timestamps(t_cutoff=t_cutoff, eps_cutoff=eps_cutoff)
@@ -1025,8 +1025,8 @@ def plot_intermediate_fitness(simulator: 'SNNSimulator' = None, values: np.ndarr
     ## Reward plot (optional)
     if plot_rewards:
         ax: Axes = axs[ax_i, 0] 
-        fitness_collector.fitness_type = "reward"
-        rews = fitness_collector.get_intermediate_fitness()
+        # fitness_collector.fitness_type = "reward"
+        rews = fitness_collector.get_intermediate_fitness(fitness_type="reward", collect_period="all")
         rew_filter = np.ones(window_size_reward) / window_size_reward
         rew_avg = np.convolve(rews, rew_filter, mode="same")
 

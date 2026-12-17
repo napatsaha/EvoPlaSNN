@@ -522,26 +522,21 @@ class FitnessCollector(Protocol):
         Return exploration values of each entry in the record
         """
     @abstractmethod
-    def get_intermediate_fitness(self, collect_only: bool = True, t_cutoff: int = None, eps_cutoff: int = None) -> List[float]:
+    def get_intermediate_fitness(self, fitness_type: str, collect_period: str) -> List[float]:
         """
-        Return fitness value separately for each entry in the record
+        Return fitness value separately for each entry in the record, according to specified 'fitness_type' and 'collect_period'
 
         Args:
-            collect_only (bool, optional): Whether to only return entries where `collect` tags is True. Defaults to True.
-            t_cutoff (int, optional): Whether to only return entries where `t > t_cutoff`. Defaults to None.
-            eps_cutoff (int, optional): Whether to only return entries where `eps > eps_cutoff`. Defaults to None.
+            fitness_type (str, optional): Determines how fitness values should be calculated for each entry
+            collect_period (str, optional): Determines which entry should be returned
 
         Returns:
-            List[float]: _description_
+            List[float]: list of fitness values calculated by fitness_type, from entries which match collect_period criteria
         """
     @abstractmethod
-    def get_fitness(self, t_cutoff: int = None, eps_cutoff: int = None) -> float:
+    def get_fitness(self) -> float:
         """
-        Aggregate intermediate fitness into a single fitness value
-
-        Args:
-            t_cutoff (int, optional): Whether to only return entries where `t > t_cutoff`. Defaults to None.
-            eps_cutoff (int, optional): Whether to only return entries where `eps > eps_cutoff`. Defaults to None.
+        Aggregate intermediate fitness into a single fitness value, based on 'fitness_type' and 'collect_period' defined at init
 
         Returns:
             float: fitness value

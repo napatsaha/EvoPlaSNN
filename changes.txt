@@ -2,6 +2,15 @@
 v1.5
 ----
 
+v1.5.9.1 (2026-12-17)
+- Minor change with FitnessCollector:
+    - `get_intermediate_fitness()` now can be specified with both `fitness_type` and `collect_period`
+        - Only `EpisodeCollector` hasn't been updated yet (TODO)
+        - This is also changed in `FitnessCollector` protocol
+    - Which allows different fitness types to be calculated from the same record, without having to re-set `fitness_type` of instance
+- Which solves the problem of `plot_intermediate_fitness()` being inconsistent when `plot_reward=True`
+    (since it previously overrides `fitness_type` of its `fitness_collector` object)
+
 v1.5.9.0 (2026-12-16)
 - Fixes in neuron spiking and resetting:
     - Reintroduce `ignore_threshold` as `ignore_threshold_wta` to make it clearer that it only affects wta cases

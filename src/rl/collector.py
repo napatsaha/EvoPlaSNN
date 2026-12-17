@@ -521,7 +521,7 @@ class ContinuousEnvCollector(BaseFitnessCollector):
         else:
             return [r.exploration for r in self.records]
 
-    def get_intermediate_fitness(self, 
+    def get_intermediate_fitness(self, fitness_type: Literal["green_minus_blue", "blue_minus_green", "seasonal", "reward"] = None,
                                  collect_period: Literal["final", "seaon_final", "t_cutoff", "all"] = "all",
                                  **kwargs)-> List[float]:
         # if self.fitness_type == "green_minus_blue":
@@ -536,18 +536,20 @@ class ContinuousEnvCollector(BaseFitnessCollector):
         #     return [rec.reward for rec in self.records]
         # else:
         #     raise ValueError(f"Fitness type '{self.fitness_type}' not recognised.")
-        if self.fitness_type == "green_minus_blue":
+        if fitness_type is None:
+            fitness_type = self.fitness_type
+        if fitness_type == "green_minus_blue":
             return [rec.green_count - rec.blue_count for rec in self._return_valid_record(collect_period=collect_period)]
-        elif self.fitness_type == "blue_minus_green":
+        elif fitness_type == "blue_minus_green":
             return [rec.blue_count - rec.green_count for rec in self._return_valid_record(collect_period=collect_period)]
-        elif self.fitness_type == "seasonal":
+        elif fitness_type == "seasonal":
             return [rec.season_green_count - rec.season_blue_count if rec.season == 0 else 
                     rec.season_blue_count - rec.season_green_count if rec.season == 1 else 0
                      for rec in self._return_valid_record(collect_period=collect_period)]
-        elif self.fitness_type == "reward":
+        elif fitness_type == "reward":
             return [rec.reward for rec in self._return_valid_record(collect_period=collect_period)]
         else:
-            raise ValueError(f"Fitness type '{self.fitness_type}' not recognised.")
+            raise ValueError(f"Fitness type '{fitness_type}' not recognised.")
 
     def get_fitness(self, **kwargs) -> float:
         # last_rec = self.records[-1]
@@ -565,7 +567,7 @@ class ContinuousEnvCollector(BaseFitnessCollector):
         #     return self._agg_func(inter_fts)
         # else:
         #     raise ValueError(f"Fitness type '{self.fitness_type}' not recognised.")
-        inter_fts = self.get_intermediate_fitness(collect_period=self.fitness_collect_period)
+        inter_fts = self.get_intermediate_fitness(fitness_type=self.fitness_type, collect_period=self.fitness_collect_period)
         fts = self._agg_func(inter_fts)
         return float(fts)
 
