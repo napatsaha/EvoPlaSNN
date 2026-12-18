@@ -2,6 +2,14 @@
 v1.5
 ----
 
+v1.5.10.0 (2026-12-18)
+- Added a `BinnedInputsRule` in `lrule/binned.py`:
+    - Discretise inputs into bins (based on cutoff boundaries)
+    - Outputs returned is based on the unique combination of binned value for each input.
+    - Is a child of `BaseLearningRule` and `EvolvableLearningRule`
+    - The evolvable gene is called "vals" (temp name)
+- Added the name "binned" into `common.utils.TYPE_DICT`
+
 v1.5.9.1 (2026-12-17)
 - Minor change with FitnessCollector:
     - `get_intermediate_fitness()` now can be specified with both `fitness_type` and `collect_period`

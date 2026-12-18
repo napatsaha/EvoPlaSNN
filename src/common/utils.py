@@ -361,7 +361,8 @@ TYPE_DICT = {
     "stdp" : ("lrule.stdp", "STDP_Rule"),
     "rstdp" : ("lrule.stdp", "R_STDP_Rule"),
     "small-poly" : ("lrule.polynomial", "SmallPolynomialRule"),
-    "multiply": ("lrule.arithmetic", "MultiplyLearningRule")
+    "multiply": ("lrule.arithmetic", "MultiplyLearningRule"),
+    "binned": ("lrule.binned", "BinnedInputsRule"),
 }
 
 
