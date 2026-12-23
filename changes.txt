@@ -2,6 +2,16 @@
 v1.5
 ----
 
+v1.5.10.1 (2026-12-23)
+- Initial prototype of `TruePolynomialRule` in `lrule/polynomial.py`:
+    - A LearningRule (also a EvolvableRuleProtocol) that forms a linear expansion of all input interaction terms
+        with an array of coefficients as an evolvable gene
+    - Currently only 1 degree term for each input, but allow interaction terms:
+    - Test out results by comparing with SmallPolynomialRule using same corresponding coefficients: -> pass
+- Added into `common.utils.TYPE_DICT` as "true_poly"
+    - Also ensured lrule type strings are cleaned by replacing "-" into "_".
+    - Changed name of "small-poly" into "small_poly" because of the punctuation replacement step
+
 v1.5.10.0 (2026-12-18)
 - Added a `BinnedInputsRule` in `lrule/binned.py`:
     - Discretise inputs into bins (based on cutoff boundaries)

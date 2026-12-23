@@ -360,13 +360,15 @@ TYPE_DICT = {
     "cgp_graph": ("lrule.cgp", "CGP_Graph"),
     "stdp" : ("lrule.stdp", "STDP_Rule"),
     "rstdp" : ("lrule.stdp", "R_STDP_Rule"),
-    "small-poly" : ("lrule.polynomial", "SmallPolynomialRule"),
+    "small_poly" : ("lrule.polynomial", "SmallPolynomialRule"),
     "multiply": ("lrule.arithmetic", "MultiplyLearningRule"),
     "binned": ("lrule.binned", "BinnedInputsRule"),
+    "true_poly": ("lrule.polynomial", "TruePolynomialRule")
 }
 
 
-def _get_lrule_class(lrule_type):
+def _get_lrule_class(lrule_type: str):
+    lrule_type = str(lrule_type).lower().replace("-", "_")
     module_name, class_name = TYPE_DICT.get(lrule_type)
     module = import_module(module_name)
     rule_cls = getattr(module, class_name)
